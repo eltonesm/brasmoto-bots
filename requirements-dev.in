@@ -1,0 +1,5 @@
+# Ferramentas de desenvolvimento (não necessárias para executar o bot).
+# Restringe às mesmas versões de produção:
+-c requirements.txt
+
+pip-tools

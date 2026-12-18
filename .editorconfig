@@ -1,0 +1,28 @@
+# Padrão de formatação do projeto (https://editorconfig.org).
+# Quebra de linha LF e UTF-8 em todos os arquivos de texto. Arquivos existentes não foram
+# convertidos: cada um passa a LF quando for editado e salvo.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.py]
+indent_style = space
+indent_size = 4
+
+[*.{yml,yaml,json}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false  # dois espaços no fim da linha = quebra de linha no Markdown
+
+# Scripts originais da sessão exploratória: preservados byte a byte, o editor não deve mexer.
+[legacy/**]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

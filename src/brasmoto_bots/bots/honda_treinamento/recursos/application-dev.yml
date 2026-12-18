@@ -1,0 +1,12 @@
+# Perfil de desenvolvimento (APP_ENV=dev, o padrão): navegador visível e mais lento, para uma
+# pessoa acompanhar a automação. É o único perfil em que o vendedor pode confirmar ou responder
+# a avaliação, e o portal recusa navegadores headless.
+
+navegador:
+  canal: chrome        # usa o Google Chrome instalado na máquina
+  headless: false      # janela visível
+
+automacao:
+  tempo_limite_ms: 60000         # espera máxima por cada elemento da página
+  atraso_entre_acoes_ms: 600     # pausa do Playwright entre ações (opção slow_mo)
+  atraso_digitacao_ms: 350       # digita tecla a tecla, como uma pessoa

@@ -1,0 +1,124 @@
+# Configurações comuns a todos os ambientes (equivale ao application.yml do Spring Boot).
+#
+# Os perfis (application-<APP_ENV>.yml) sobrescrevem apenas o que declaram. Lido por
+# configuracoes.py. Nunca coloque credenciais aqui: usuário e senha vêm do .env
+# (desenvolvimento) ou do ambiente de execução (produção). A URL do portal também não fica aqui:
+# vem sempre da variável HONDA_PORTAL_URL.
+#
+# Qualquer chave pode ser sobrescrita por uma variável de ambiente com o caminho da chave em
+# maiúsculas, separado por "_":
+#   navegador.headless -> NAVEGADOR_HEADLESS
+#   automacao.tempo_limite_ms -> AUTOMACAO_TEMPO_LIMITE_MS
+#   seletores.sucesso -> SELETORES_SUCESSO
+
+# Seletores CSS do formulário de login do portal (conferidos no portal real sem enviar dados).
+seletores:
+  usuario: "input[name='login']"
+  senha: "input[name='senha']"
+  entrar: "button[type='submit'][aria-label='Entrar']"
+  cookies: "button[aria-label='Entendi']"   # banner de cookies que cobre o formulário
+  sucesso: ""   # elemento que prova o login; vazio = sucesso quando a URL deixa a rota de login
+
+# Fluxo do Momento Mágico (python -m ...main momento-magico CHASSI). Textos e seletores do fluxo
+# validado no portal em 2026-12-15 (legacy/scratchpad_scripts/momento_*.py).
+momento_magico:
+  # Textos clicados em cada passo, na ordem do fluxo.
+  textos:
+    # Página inicial (depois do login): decide entre retomar e matricular. Estes três textos vêm da
+    # descrição do portal e AINDA NÃO foram conferidos na página real.
+    secao_cursos_em_andamento: "Cursos em andamento"   # título da seção; comparação exata
+    continuar_estudando: "Continuar estudando"         # botão do card do curso em andamento
+    nao_matriculado: "Você não está matriculado em nenhum curso"   # mensagem que traz o link do catálogo
+    link_catalogo: "Clique aqui"           # o link DENTRO da mensagem acima (nenhum outro caminho)
+    curso: "Momento Mágico"               # comparação exata
+    detalhes: "Saiba mais"
+    matricular: "Matricule-se"
+    sem_qr_code: "Preencher sem usar QR Code"
+    salvar: "Salvar"                       # botão
+    acessar_curso: "Acessar curso"
+    topico_video: "Tipo: Recurso"
+    avaliacao: "Visualização de Conteúdo"
+    aviso_tentativa_unica: "apenas uma tentativa"
+    meu_historico: "Meu Histórico"         # seção da página do curso; só registrada no log (não diz qual chassi)
+  seletores:
+    campo_chassi: "input[type='text'], textarea"   # o último visível da ficha
+    fechar_video: "button:has(i.fa-times), button:has(i.fa-close), a:has(i.fa-times), a:has(i.fa-close)"
+  video:
+    velocidade: 1.5             # primeira reprodução; mantida até o fim
+    velocidade_segunda_tentativa: 2   # só depois que o portal recusar a primeira; não há terceira
+    proximo: "Próximo"          # botão do topo do player; usado só quando não houver o X
+    tempo_limite_ms: 600000     # espera máxima pelo fim do vídeo
+    # O estado do player (ended) nunca prova que o portal registrou a atividade. Enquanto o portal
+    # não mostrar a atividade como concluída, o vídeo é reproduzido do início (00:00) ao fim.
+    espera_registro_ms: 5000    # pausa depois do fim, antes de fechar o player, para o portal registrar
+    # Textos do portal que dizem que o vídeo NÃO foi registrado (visto no portal real em 2026-12-17).
+    # A comparação ignora acentos: o portal escreve "video", sem acento.
+    indicadores_nao_concluido:
+      - "Você não assistiu o vídeo até o final"
+    # Janela HTML aberta ao sair do player com o vídeo recusado ("Atenção" ... "Deseja realmente sair
+    # desta tela?" com Não e Sim, print de 2026-12-17). O bot clica só no "Não" dela; nunca no "Sim".
+    janela_nao_concluido:
+      titulo: "Atenção"
+      nao: "Não"
+      sim: "Sim"
+    # Textos do portal que provam a atividade do vídeo já concluída, antes de reproduzir. Nenhum foi
+    # validado ainda: enquanto a lista estiver vazia, o vídeo é sempre reproduzido do início.
+    indicadores_concluido: []
+  pausa_entre_passos_ms: 1500   # pausa após cada clique, para uma pessoa acompanhar
+  avaliacao:
+    iniciar: "Sim"                         # botão do aviso de tentativa única (inicia a tentativa)
+    finalizar: "Finalizar Avaliação"
+    quantidade_de_perguntas: 2
+    # Perguntas validadas e a alternativa a marcar, com o texto exato do portal (a comparação ignora
+    # só maiúsculas e quebras de linha). Inclua uma pergunta somente depois de ler o texto dela no
+    # portal e confirmar a resposta: o bot nunca adivinha. Enquanto esta lista tiver menos itens que
+    # quantidade_de_perguntas, o bot não inicia a tentativa sozinho e o vendedor responde no
+    # navegador. Completa, o bot responde sozinho, sem nenhuma confirmação no terminal.
+    respostas:
+      - pergunta: "Confirmo que visualizei todo o conteúdo sobre pilotagem com segurança."
+        alternativa: "SIM"
+      - pergunta: "Estou ciente de que a Honda poderá entrar em contato comigo, a fim de validar a visualização desse conteúdo."
+        alternativa: "SIM"
+    # Texto que prova a conclusão do treinamento depois do envio. É a mensagem mostrada nos prints
+    # do portal real após a aprovação. "Aproveitamento: 100,00%" foi retirado desta lista porque
+    # nunca foi visto no portal real depois do envio: um indicador só entra aqui depois de validado.
+    # Se nenhum destes textos aparecer, o chassi termina em FALHA ("não confirmado"), nunca SUCESSO.
+    # Os mesmos textos provam o JA_CONCLUIDO na matrícula (veja dominio/regras.py).
+    indicadores_de_conclusao:
+      - "Você já navegou por todo o conteúdo e atingiu o aproveitamento necessário para aprovação"
+    # Tela mostrada pelo portal ao abrir a avaliação com o vídeo pendente (print de 2026-12-17). O
+    # bot não avança para a avaliação enquanto ela aparecer.
+    indicadores_sequencia_bloqueada:
+      - "Sequência obrigatória não realizada"
+    indicadores_de_recusa: []              # textos do portal que significam envio recusado (nenhum visto ainda)
+    tempo_limite_conclusao_ms: 60000       # espera máxima pela mensagem de aprovação depois de fechar o resultado
+    # Janela que o portal pode abrir depois da conclusão, pedindo estrelas e comentário. Não é
+    # prova de conclusão e não faz parte do treinamento: o bot nunca avalia nem comenta, apenas a
+    # fecha pelo botão "Fechar" se ela aparecer.
+    # Janela de confirmação aberta pelo portal depois do clique em "Finalizar Avaliação". O bot só
+    # clica no "Sim" de dentro dela (identificada pelo título e pela mensagem juntos), nunca no "Não"
+    # nem nos outros "Sim" do fluxo. Se ela não aparecer no prazo, nada é clicado e a conclusão
+    # continua dependendo da mensagem de aprovação.
+    janela_finalizar:
+      titulo: "Avaliação - Finalizar"
+      mensagem: "Tem certeza que deseja finalizar a avaliação?"
+      confirmar: "Sim"
+      tempo_espera_ms: 10000               # quanto esperar a janela aparecer e, depois do "Sim", sumir
+    # Tela de resultado mostrada depois do envio ("Finalizada em:", "Nota:" e as perguntas; print do
+    # portal real de 2026-12-17 16:51). A data e a nota provam só que a avaliação foi registrada; o
+    # SUCESSO continua exigindo a mensagem de aprovação, que só aparece depois de fechar esta tela.
+    # O X é procurado a partir do bloco que contém os dois rótulos (o menor bloco ao redor dele com
+    # exatamente um X visível) e tem de estar no canto superior direito desse bloco.
+    tela_de_resultado:
+      rotulo_data: "Finalizada em"
+      rotulo_nota: "Nota"
+      fechar: "button:has(i.fa-times), button:has(i.fa-close), a:has(i.fa-times), a:has(i.fa-close)"
+      tempo_espera_ms: 30000               # quanto esperar a tela aparecer depois da finalização
+      tempo_espera_fechar_ms: 15000        # quanto esperar a tela sumir depois do clique no X
+    aprovacao_ok: "OK"                     # botão da janela "Aviso" com a mensagem de aprovação
+    janela_avaliacao_do_curso:
+      titulo: "Deseja Avaliar ou Comentar sobre o curso?"
+      # Botão "Fechar" real da janela (HTML do portal). O seletor não usa o texto: o nome acessível do
+      # botão é o aria-label "Fechar a modal", não "Fechar".
+      seletor_fechar: 'button[aria-label="Fechar a modal"][ng-click="closeModalAvaliarCurso()"]'
+      tempo_espera_ms: 5000                # quanto esperar a janela aparecer, o clique e a janela sumir

@@ -1,0 +1,16 @@
+# Arquivos de texto são guardados no repositório com LF e extraídos com LF em qualquer sistema,
+# independentemente do core.autocrlf de cada máquina. Diferenças só de quebra de linha (CRLF na
+# cópia local) não aparecem como alteração.
+* text=auto eol=lf
+
+# Scripts originais da sessão exploratória (fora do Git pelo .gitignore): nunca normalizar.
+legacy/** -text
+
+# Binários
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.zip binary

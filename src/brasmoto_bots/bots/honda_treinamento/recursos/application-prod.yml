@@ -1,0 +1,13 @@
+# Perfil de produção (APP_ENV=prod): navegador headless e velocidade máxima.
+# As credenciais vêm do ambiente de execução (futuramente, AWS Secrets Manager), nunca deste
+# arquivo. Atenção: hoje o portal recusa navegadores headless ("Access Denied"), e o Momento
+# Mágico não inicia sem um vendedor diante do navegador visível.
+
+navegador:
+  canal: chromium      # o Chromium do próprio Playwright (playwright install chromium)
+  headless: true
+
+automacao:
+  tempo_limite_ms: 60000
+  atraso_entre_acoes_ms: 0
+  atraso_digitacao_ms: 0
