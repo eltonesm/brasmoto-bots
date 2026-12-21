@@ -1,0 +1,9 @@
+services:
+  brasmoto-bots:
+    restart: "no"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      APP_ENV: dev
+      API_HOST: 0.0.0.0

@@ -1,0 +1,10 @@
+aplicacao:
+  nome: brasmoto-bots
+
+api:
+  host: 0.0.0.0
+  porta: 8081
+  prefixo: /api/v1
+
+logging:
+  nivel: INFO

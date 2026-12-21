@@ -1,0 +1,71 @@
+seletores:
+  usuario: "input[name='login']"
+  senha: "input[name='senha']"
+  entrar: "button[type='submit'][aria-label='Entrar']"
+  cookies: "button[aria-label='Entendi']"
+  sucesso: ""
+
+momento_magico:
+  textos:
+    secao_cursos_em_andamento: "Cursos em andamento"
+    continuar_estudando: "Continuar estudando"
+    nao_matriculado: "Você não está matriculado em nenhum curso"
+    link_catalogo: "Clique aqui"
+    curso: "Momento Mágico"
+    detalhes: "Saiba mais"
+    matricular: "Matricule-se"
+    sem_qr_code: "Preencher sem usar QR Code"
+    salvar: "Salvar"
+    acessar_curso: "Acessar curso"
+    topico_video: "Tipo: Recurso"
+    avaliacao: "Visualização de Conteúdo"
+    aviso_tentativa_unica: "apenas uma tentativa"
+    meu_historico: "Meu Histórico"
+  seletores:
+    campo_chassi: "input[type='text'], textarea"
+    fechar_video: "button:has(i.fa-times), button:has(i.fa-close), a:has(i.fa-times), a:has(i.fa-close)"
+  video:
+    velocidade: 1.5
+    velocidade_segunda_tentativa: 2.0
+    proximo: "Próximo"
+    tempo_limite_ms: 600000
+    espera_registro_ms: 5000
+    indicadores_nao_concluido:
+      - "Você não assistiu o vídeo até o final"
+    janela_nao_concluido:
+      titulo: "Atenção"
+      nao: "Não"
+      sim: "Sim"
+    indicadores_concluido: []
+  pausa_entre_passos_ms: 1500
+  avaliacao:
+    iniciar: "Sim"
+    finalizar: "Finalizar Avaliação"
+    quantidade_de_perguntas: 2
+    respostas:
+      - pergunta: "Confirmo que visualizei todo o conteúdo sobre pilotagem com segurança."
+        alternativa: "SIM"
+      - pergunta: "Estou ciente de que a Honda poderá entrar em contato comigo, a fim de validar a visualização desse conteúdo."
+        alternativa: "SIM"
+    indicadores_de_conclusao:
+      - "Você já navegou por todo o conteúdo e atingiu o aproveitamento necessário para aprovação"
+    indicadores_sequencia_bloqueada:
+      - "Sequência obrigatória não realizada"
+    indicadores_de_recusa: []
+    tempo_limite_conclusao_ms: 60000
+    janela_finalizar:
+      titulo: "Avaliação - Finalizar"
+      mensagem: "Tem certeza que deseja finalizar a avaliação?"
+      confirmar: "Sim"
+      tempo_espera_ms: 10000
+    tela_de_resultado:
+      rotulo_data: "Finalizada em"
+      rotulo_nota: "Nota"
+      fechar: "button:has(i.fa-times), button:has(i.fa-close), a:has(i.fa-times), a:has(i.fa-close)"
+      tempo_espera_ms: 30000
+      tempo_espera_fechar_ms: 15000
+    aprovacao_ok: "OK"
+    janela_avaliacao_do_curso:
+      titulo: "Deseja Avaliar ou Comentar sobre o curso?"
+      seletor_fechar: 'button[aria-label="Fechar a modal"][ng-click="closeModalAvaliarCurso()"]'
+      tempo_espera_ms: 5000

@@ -1,49 +1,39 @@
-# Arquivos de ambiente e credenciais
 .env
 .env.*
 !.env.example
 
-# Sessões autenticadas e perfis do navegador
 *.storage.json
 storage_state*.json
 .auth/
 playwright/.auth/
 user-data*/
 
-# Capturas de tela e arquivos temporários de execução
 screenshots/
 
-# Python
 .venv/
 __pycache__/
 *.py[cod]
 *$py.class
 
-# Testes e ferramentas de qualidade
 .pytest_cache/
 .mypy_cache/
 .ruff_cache/
 .coverage
 htmlcov/
 
-# Logs
 *.log
 logs/
 
-# IDE e configurações locais
 .idea/
 .vscode/
 .claude/settings.local.json
 .mcp.json
 
-# Sistema operacional
 .DS_Store
 Thumbs.db
 
-# Pacotes e distribuições Python
 build/
 dist/
 *.egg-info/
 
-# Scripts originais da sessão exploratória (preservados localmente, fora do Git)
 legacy/scratchpad_scripts/

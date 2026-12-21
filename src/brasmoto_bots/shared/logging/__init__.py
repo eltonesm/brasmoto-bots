@@ -1,4 +1,3 @@
-"""Console logging setup and structured events. Never log credentials."""
 from __future__ import annotations
 
 import logging
@@ -10,8 +9,6 @@ _FORMAT = "%(asctime)s %(levelname)-7s [%(execution_id)s] %(message)s"
 
 
 class ExecutionIdFilter(logging.Filter):
-    """Adds the current execution id to every record (shown as [id] in the console)."""
-
     def filter(self, record: logging.LogRecord) -> bool:
         record.execution_id = current_execution_id()
         return True
@@ -34,7 +31,6 @@ def _format_value(value: Any) -> str:
 
 
 def log_event(logger: logging.Logger, level: int, event: str, **fields: Any) -> None:
-    """Structured line: `event key=value ...` (easy to grep and to parse later)."""
     pairs = " ".join(f"{key}={_format_value(value)}" for key, value in fields.items())
     message = f"{event} {pairs}" if pairs else event
     logger.log(level, "%s", message)
