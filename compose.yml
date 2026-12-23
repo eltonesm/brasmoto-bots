@@ -2,6 +2,7 @@ name: brasmoto-bots
 
 services:
   brasmoto-bots:
+    build: .
     image: ${BOT_IMAGE:-brasmoto-bots:api}
     container_name: brasmoto-bots
     init: true

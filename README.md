@@ -230,9 +230,10 @@ configurações globais. Um novo bot ganha `config/bots/<nome>.yml` (chave `bots
 | `integracao.intervalo_callback_s` | `15` | Intervalo base entre tentativas (cresce a cada tentativa: 15s, 30s, 45s...) |
 | `integracao.tempo_limite_callback_s` | `10` | Tempo limite de cada envio |
 
-O `config/bots/momento-magico.yml` está com uma URL temporária de desenvolvimento
-(`http://localhost:9999/api/v1/integracoes/momento-magico/resultados`), que será substituída pelo endereço real do
-backend Java. Dentro do Docker, `localhost` é o próprio container do bot.
+O `config/bots/momento-magico.yml` aponta para o backend Java pela rede `brasmoto-network`:
+`http://backend:8080/brasmoto/api/bots/momento-magico/execucoes/resultado`. O backend registra o resultado na execução
+em andamento do Momento Mágico. Fora do Docker (bot rodando no Windows), sobrescreva com
+`BOTS_MOMENTO_MAGICO_INTEGRACAO_URL_CALLBACK=http://localhost:8080/brasmoto/api/bots/momento-magico/execucoes/resultado`.
 
 ### 6.4 Variáveis de ambiente e credenciais
 | Variável | Obrigatória | Descrição |
@@ -307,7 +308,7 @@ A imagem é construída na pipeline com `--target api` e publicada no Amazon ECR
 |---|---|
 | `BOT_IMAGE` | Imagem do ECR, por exemplo `<conta>.dkr.ecr.<regiao>.amazonaws.com/brasmoto-bots:<tag>` |
 | `HONDA_PORTAL_URL`, `HONDA_USERNAME`, `HONDA_PASSWORD` | Credenciais do portal |
-| `BOTS_MOMENTO_MAGICO_INTEGRACAO_URL_CALLBACK` | URL do callback no backend pela rede, `http://backend:8080/brasmoto/api/<rota>` |
+| `BOTS_MOMENTO_MAGICO_INTEGRACAO_URL_CALLBACK` | Opcional: o padrão do YAML já é `http://backend:8080/brasmoto/api/bots/momento-magico/execucoes/resultado` |
 
 ```bash
 docker network create brasmoto-network      # uma vez
@@ -504,11 +505,11 @@ apenas pela pessoa, pelo noVNC.
 | Matrícula no portal dentro do container | validada |
 | Vídeo | **recusado pelo portal** no primeiro lote real |
 | Acompanhamento da avaliação e conclusão no portal real | **não executados** |
-| Contrato atual com o backend Java (request só com `chassis`, `202` sem corpo, callback sem id na URL) | **pendente de ajuste no backend** |
+| Contrato atual com o backend Java (request só com `chassis`, `202` sem corpo, callback sem id na URL) | ajustado no backend; **não executado** |
 
 Limitações conhecidas:
-- O backend Java ainda envia o corpo antigo (`execucaoBotId`, `tipoBot`, `urlCallback`, `dados`), espera um corpo no
-  `202`, consulta `GET /situacao` (removido) e monta o callback com o id da execução na URL.
+- O backend Java ainda consulta `GET /situacao`, que o bot não tem: a situação do bot aparece como `INDISPONIVEL` no
+  backend e no frontend.
 - A execução em andamento fica só em memória: se o container reiniciar, ela se perde. Não há deduplicação de
   solicitações repetidas depois que uma execução termina.
 - O portal negou o Chromium headless ("Access Denied") no primeiro lote real, e a produção usa headless: o login
