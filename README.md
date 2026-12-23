@@ -204,7 +204,7 @@ Ficam em `config/`, na raiz. O carregador os localiza pela raiz do projeto, em q
 |---|---|
 | `application.yml` | Somente o global: `aplicacao`, `api` (host `0.0.0.0`, porta `8081`, prefixo `/api/v1`) e `logging` |
 | `application-dev.yml` | Desenvolvimento: API em `127.0.0.1`, log `DEBUG`, Chrome visível, ações em câmera lenta |
-| `application-prod.yml` | Produção: Chromium headless, velocidade máxima |
+| `application-prod.yml` | Produção: Chromium com `headless: false` (tela virtual do estágio `visual`), velocidade máxima |
 | `bots/momento-magico.yml` | Tudo do bot Honda: seletores do login, fluxo do `momento_magico` e `integracao` (callback) |
 
 O arquivo de um bot só é lido quando o bot é executado (na API, a cada execução recebida); a API sobe só com as
@@ -248,7 +248,7 @@ em andamento do Momento Mágico. Fora do Docker (bot rodando no Windows), sobres
 - **Desenvolvimento:** copie `.env.example` para `.env` e preencha. O `.env` só é lido quando o ambiente é `dev` e é
   ignorado pelo Git. Um `APP_ENV` escrito dentro do `.env` nunca é usado.
 - **Produção:** o Python não lê o `.env`; as variáveis chegam ao processo pelo `env_file` do Compose, a partir do
-  `.env` da EC2 (fora do Git e da imagem). Veja [7.4](#74-docker-produção-ec2-headless).
+  `.env` da EC2 (fora do Git e da imagem). Veja [7.4](#74-docker-produção-ec2).
 - A API sobe sem as credenciais Honda; elas só são exigidas quando uma execução é processada. Credenciais nunca ficam
   em YAML, Dockerfile, Compose ou README.
 
@@ -272,11 +272,11 @@ entregou; o bot não procura nem testa números.
 ### 7.2 Docker: arquivos
 | Arquivo | Responsabilidade |
 |---|---|
-| `Dockerfile` | Imagem `python:3.15.3-slim-bookworm` com três estágios. `base`: `libatomic1`, dependências de `requirements.txt`, Chromium do Playwright com as bibliotecas de sistema, `src/`, `config/` e a pasta `screenshots` do usuário `bots`. `visual`: acrescenta Xvfb, fluxbox, x11vnc, noVNC e websockify e inicia `docker/iniciar-visual.sh` (navegador visível; só desenvolvimento). `api` (padrão): somente a API, sem nenhum componente gráfico (produção). Roda como usuário `bots` (sem root). |
+| `Dockerfile` | Imagem `python:3.15.3-slim-bookworm` com três estágios. `base`: `libatomic1`, dependências de `requirements.txt`, Chromium do Playwright com as bibliotecas de sistema, `src/`, `config/` e a pasta `screenshots` do usuário `bots`. `visual`: acrescenta Xvfb, fluxbox, x11vnc, noVNC e websockify e inicia `docker/iniciar-visual.sh` (navegador visível numa tela virtual; usado em desenvolvimento e em produção, porque o portal nega o Chromium headless). `api` (padrão do `docker build` sem `--target`): somente a API, sem componente gráfico; não é usado pelos composes. Roda como usuário `bots` (sem root). |
 | `docker/iniciar-visual.sh` | Sobe o Xvfb em `:99`, o fluxbox, o x11vnc (somente `127.0.0.1` dentro do container, sem senha) e o noVNC na porta 6080; depois inicia a API. |
 | `docker/verificar-saude.py` | Healthcheck do estágio `visual`: API respondendo, display ativo, VNC e noVNC abertos. |
-| `compose.yml` | **Produção** (EC2): imagem `${BOT_IMAGE}` do ECR (estágio `api`), sem `build`, `APP_ENV=prod` (Chromium headless pelo `application-prod.yml`), `env_file: .env`, **nenhuma porta publicada**, rede externa `brasmoto-network` com alias `bot`, volume `screenshots`, `restart: unless-stopped`, healthcheck em `/api/v1/health` e logs rotacionados (10 MB × 3). |
-| `compose.dev.yml` | Sobreposição de **desenvolvimento**: build do estágio `visual`, `APP_ENV=dev`, `API_HOST=0.0.0.0`, Chromium com `headless=false`, portas `127.0.0.1:8081` (API e Swagger) e `127.0.0.1:6080` (noVNC), prints em `./screenshots`, healthcheck `verificar-saude` e `restart: "no"`. |
+| `compose.yml` | **Produção** (EC2) e base do desenvolvimento: imagem `${BOT_IMAGE}` do ECR (padrão `brasmoto-bots:visual`), `build` do estágio `visual` (usado só com `--build` ou se a imagem não existir, por isso a EC2 faz `docker compose pull` antes do `up`), `APP_ENV=prod` (Chromium com `headless: false` na tela virtual), `env_file: .env`, **nenhuma porta publicada** (nem a API nem o noVNC), rede externa `brasmoto-network` com alias `bot`, volume `screenshots`, `restart: unless-stopped`, healthcheck `verificar-saude` (API, display, VNC e noVNC) e logs rotacionados (10 MB × 3). |
+| `compose.dev.yml` | Sobreposição de **desenvolvimento**: `APP_ENV=dev`, `API_HOST=0.0.0.0`, Chromium com `headless=false`, portas `127.0.0.1:8081` (API e Swagger) e `127.0.0.1:6080` (noVNC), prints em `./screenshots` e `restart: "no"`. |
 | `.dockerignore` | Mantém fora do build `.git`, `.venv`, `.env` e `.env.*` (exceto `.env.example`), caches, logs e capturas de tela. `src/` e `config/` não são excluídos. |
 
 O `.env` nunca entra na imagem. O `config/` entra: uma alteração nos YAML só vale no container depois de reconstruir
@@ -300,8 +300,8 @@ docker compose -f compose.yml -f compose.dev.yml logs -f brasmoto-bots
 docker compose -f compose.yml -f compose.dev.yml down
 ```
 
-### 7.4 Docker: produção (EC2, headless)
-A imagem é construída na pipeline com `--target api` e publicada no Amazon ECR; a EC2 não faz build. Na pasta do
+### 7.4 Docker: produção (EC2)
+A imagem é construída na pipeline com `--target visual` e publicada no Amazon ECR; a EC2 não faz build. Na pasta do
 `compose.yml` na EC2, um `.env` (permissão `600`, fora do Git) contém:
 
 | Variável | Conteúdo |
@@ -317,8 +317,10 @@ docker compose up -d
 docker compose ps
 docker compose logs -f brasmoto-bots
 ```
-Em produção não há Xvfb, VNC nem noVNC, e nenhuma porta é publicada no host: a API só é alcançada pelo backend na
-`brasmoto-network`. Os prints ficam no volume `screenshots`. Não atualize o container durante um lote: a execução em
+Em produção o Chromium roda com `headless: false` numa tela virtual (Xvfb) dentro do container, porque o portal nega
+o Chromium headless ("Access Denied"). Nenhuma porta é publicada no host: a API só é alcançada pelo backend na
+`brasmoto-network`, e o noVNC (6080) fica fechado; para ver a tela, é preciso publicar `127.0.0.1:6080:6080` na EC2 e
+acessar por túnel (SSM ou SSH), nunca pela internet. Os prints ficam no volume `screenshots`. Não atualize o container durante um lote: a execução em
 andamento fica só em memória e se perde. `docker compose config` imprime os valores das variáveis: não compartilhe sua
 saída.
 
@@ -326,7 +328,7 @@ saída.
 | Objetivo | Comando |
 |---|---|
 | Construir a imagem de desenvolvimento (`brasmoto-bots:visual`) | `docker compose -f compose.yml -f compose.dev.yml build` |
-| Construir a imagem de produção (`brasmoto-bots:api`) | `docker build --target api -t brasmoto-bots:api .` |
+| Construir a imagem de produção (`brasmoto-bots:visual`) | `docker build --target visual -t brasmoto-bots:visual .` |
 | Listar imagens | `docker images` |
 | Estado e saúde do container | `docker compose ps` |
 | Logs em tempo real | `docker compose logs -f brasmoto-bots` |
@@ -499,7 +501,9 @@ apenas pela pessoa, pelo noVNC.
 | Item | Situação |
 |---|---|
 | Build da imagem e `docker compose up` do ambiente integrado (compose único do backend, configuração anterior) | validado |
-| Composes separados na `brasmoto-network` e produção pelo estágio `api` | **não executados** |
+| Composes separados na `brasmoto-network`, contrato novo e callback (lote de 10 pelo agendador) | validados até o login |
+| Login com Chromium headless no container | **bloqueado pelo portal** ("Access Denied") |
+| Produção pelo estágio `visual` com `headless: false` | **não executada** |
 | Chromium visível no noVNC | validado |
 | Login no portal dentro do container | validado |
 | Matrícula no portal dentro do container | validada |
@@ -508,13 +512,11 @@ apenas pela pessoa, pelo noVNC.
 | Contrato atual com o backend Java (request só com `chassis`, `202` sem corpo, callback sem id na URL) | ajustado no backend; **não executado** |
 
 Limitações conhecidas:
-- O backend Java ainda consulta `GET /situacao`, que o bot não tem: a situação do bot aparece como `INDISPONIVEL` no
-  backend e no frontend.
 - A execução em andamento fica só em memória: se o container reiniciar, ela se perde. Não há deduplicação de
   solicitações repetidas depois que uma execução termina.
-- O portal negou o Chromium headless ("Access Denied") no primeiro lote real, e a produção usa headless: o login
-  tende a terminar em `BLOQUEADO`. Sem tela em produção, ninguém responde à avaliação, e os chassis que chegarem a ela
-  terminam em `AGUARDANDO_VENDEDOR`.
+- O portal nega o Chromium headless ("Access Denied"), por isso todos os ambientes usam `headless: false`. Em
+  produção, com o noVNC fechado, ninguém responde à avaliação: os chassis que chegarem a ela terminam em
+  `AGUARDANDO_VENDEDOR`.
 - O perfil `dev` usa `canal: chrome` (Google Chrome), que a imagem não instala; o `compose.dev.yml` troca para
   `chromium`.
 - O `requirements.txt` foi compilado no Windows e não inclui o `uvloop`; no Linux o Uvicorn usa o loop padrão do Python.

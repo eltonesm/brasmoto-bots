@@ -2,8 +2,10 @@ name: brasmoto-bots
 
 services:
   brasmoto-bots:
-    build: .
-    image: ${BOT_IMAGE:-brasmoto-bots:api}
+    build:
+      context: .
+      target: visual
+    image: ${BOT_IMAGE:-brasmoto-bots:visual}
     container_name: brasmoto-bots
     init: true
     restart: unless-stopped
@@ -22,15 +24,11 @@ services:
         aliases:
           - bot
     healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8081/api/v1/health', timeout=3)"
+      test: ["CMD", "verificar-saude"]
       interval: 30s
-      timeout: 5s
+      timeout: 10s
       retries: 3
-      start_period: 15s
+      start_period: 30s
     logging:
       driver: json-file
       options:

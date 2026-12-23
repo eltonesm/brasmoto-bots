@@ -2,7 +2,7 @@ bots:
   momento_magico:
     navegador:
       canal: chromium
-      headless: true
+      headless: false
 
     automacao:
       tempo_limite_ms: 60000
