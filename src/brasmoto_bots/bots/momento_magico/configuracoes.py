@@ -105,8 +105,7 @@ class ConfiguracoesMomentoMagico:
     tempo_espera_tela_de_resultado_ms: int = 30_000
     tempo_espera_fechar_resultado_ms: int = 15_000
     titulo_janela_avaliacao_do_curso: str = "Deseja Avaliar ou Comentar sobre o curso?"
-    seletor_fechar_janela_avaliacao_do_curso: str = (
-        'button[aria-label="Fechar a modal"][ng-click="closeModalAvaliarCurso()"]')
+    seletor_fechar_janela_avaliacao_do_curso: str = "#first-modal-avaliar-comentar"
     tempo_espera_janela_avaliacao_do_curso_ms: int = 5_000
 
     @property

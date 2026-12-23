@@ -1131,17 +1131,20 @@ class PaginasMomentoMagico:
                                                f"nenhum foi clicado", visiveis[0]["frame"])
             return False
         frame, contexto = visiveis[0]["frame"], visiveis[0]["contexto"]
-        botao = frame.locator(seletor).locator("visible=true").first
+        botao = frame.locator(seletor)
         espera = m.tempo_espera_janela_avaliacao_do_curso_ms
         try:
             if not botao.is_enabled():
-                self._diagnosticar_janela_do_curso("o botão está visível, mas desabilitado; nada foi clicado", frame)
+                self._diagnosticar_janela_do_curso("o botão de fechar está visível, mas desabilitado; nada foi clicado", frame)
                 return False
+            janela = botao.locator("xpath=ancestor::div[contains(@class, 'modal-content')]")
             log_event(_log, logging.INFO, "clique", alvo="fechar_janela_avaliacao_do_curso", contexto=contexto)
             botao.click(timeout=espera)
             botao.wait_for(state="hidden", timeout=espera)
+            if janela.count():
+                janela.wait_for(state="hidden", timeout=espera)
         except Exception as exc:
-            self._diagnosticar_janela_do_curso("o clique ou o fechamento da janela falhou", frame, exc)
+            self._diagnosticar_janela_do_curso("o clique ou a confirmação do fechamento da janela falhou", frame, exc)
             return False
         log_event(_log, logging.INFO, "avaliacao.janela_do_curso_fechada", contexto=contexto)
         return True
