@@ -37,7 +37,6 @@ legacy/
 tests/
 requirements-dev.in
 requirements-dev.txt
-ANALISE_CONFIGURACOES.md
 README.md
 Dockerfile
 compose*.yml
