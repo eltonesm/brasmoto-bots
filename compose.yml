@@ -1,20 +1,25 @@
+name: brasmoto-bots
+
 services:
   brasmoto-bots:
-    image: brasmoto-bots
-    build:
-      context: .
+    image: ${BOT_IMAGE:-brasmoto-bots:api}
+    container_name: brasmoto-bots
     init: true
     restart: unless-stopped
     shm_size: 1gb
     security_opt:
       - no-new-privileges:true
-    ports:
-      - "8081:8081"
+    env_file:
+      - path: .env
+        required: true
     environment:
       APP_ENV: prod
-      HONDA_PORTAL_URL:
-      HONDA_USERNAME:
-      HONDA_PASSWORD:
+    volumes:
+      - screenshots:/app/screenshots
+    networks:
+      brasmoto-network:
+        aliases:
+          - bot
     healthcheck:
       test:
         - CMD
@@ -30,3 +35,10 @@ services:
       options:
         max-size: 10m
         max-file: "3"
+
+volumes:
+  screenshots:
+
+networks:
+  brasmoto-network:
+    external: true
