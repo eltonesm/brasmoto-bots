@@ -12,7 +12,7 @@ Honda, organizada em Clean Architecture e preparada para execução em Docker.
 6. [Configuração](#6-configuração)
 7. [Execução](#7-execução)
 8. [API HTTP](#8-api-http)
-9. [Bot Honda (honda_treinamento)](#9-bot-honda-honda_treinamento)
+9. [Bot Honda (momento_magico)](#9-bot-honda-momento_magico)
 10. [Docker: estado da validação e limitações](#10-docker-estado-da-validação-e-limitações)
 11. [Gerenciamento de dependências](#11-gerenciamento-de-dependências)
 12. [Testes](#12-testes)
@@ -22,25 +22,30 @@ Honda, organizada em Clean Architecture e preparada para execução em Docker.
 ## 1. Visão geral
 | Componente | Descrição | Entrada |
 |---|---|---|
-| **API HTTP** | Ponto de entrada independente dos bots. Expõe o healthcheck e a documentação automática. Não abre navegador, não exige credenciais Honda e não inicia treinamentos. | `python -m brasmoto_bots.api.main` |
-| **Bot `honda_treinamento`** | Automação do portal https://www.honda.com.br/academiadevendas: login e curso Momento Mágico (matrícula ou retomada, vídeo, avaliação e verificação da conclusão), para um ou vários chassis. | CLI |
+| **API HTTP** | Healthcheck, documentação automática e o endpoint que recebe do backend Java os lotes de chassis do Momento Mágico. | `python -m brasmoto_bots.api.main` |
+| **Bot `momento_magico`** | Automação do portal https://www.honda.com.br/academiadevendas: login e curso Momento Mágico (matrícula ou retomada, vídeo, abertura e acompanhamento da avaliação e verificação da conclusão), para um ou vários chassis. | API (`POST /api/v1/momento-magico/execucoes`) |
 
-A API (porta 8081) e o backend Java (porta 8080) são independentes e não competem pela porta. Este projeto não acessa
-banco de dados.
+A API (porta 8081) e o backend Java (porta 8080) são independentes. Este projeto não acessa banco de dados: recebe os
+chassis do backend e devolve o resultado por callback HTTP.
 
-O código está em português (classes, métodos, variáveis, mensagens e logs). Ficam em inglês: `shared/`, nomes de
-bibliotecas e APIs externas, variáveis de ambiente (`APP_ENV`, `HONDA_*`, `ENV_FILE`) e os nomes `application*.yml`.
-Os arquivos Python não têm comentários nem docstrings; a documentação fica neste README.
+**O bot não responde à avaliação.** As duas perguntas são declarações pessoais do vendedor ("Confirmo que visualizei
+todo o conteúdo...", "Estou ciente de que a Honda poderá entrar em contato comigo..."). O vendedor responde e finaliza
+a avaliação no navegador visível; o bot apenas acompanha a tela e confere a conclusão.
+
+O código está em português (classes, métodos, variáveis, mensagens e logs). Ficam em inglês: `shared/` (exceto
+`shared/modelos`), os nomes de pacote `controller`, `request` e `response`, nomes de bibliotecas e APIs externas,
+variáveis de ambiente (`APP_ENV`, `HONDA_*`, `ENV_FILE`) e os nomes `application*.yml`. Os arquivos Python não têm
+comentários nem docstrings; a documentação fica neste README.
 
 ## 2. Tecnologias
 | Tecnologia | Uso |
 |---|---|
 | Python 3.15 | Linguagem (imagem Docker `python:3.15.3-slim-bookworm`) |
-| FastAPI 0.168.3 / Uvicorn 0.58.0 | API HTTP e servidor ASGI |
+| FastAPI 0.168.3 / Uvicorn 0.58.0 / Pydantic v2 | API HTTP, servidor ASGI e modelos de request e response |
 | Playwright 1.66.0 / Chromium | Automação do portal Honda |
 | PyYAML / python-dotenv | Configurações em YAML e `.env` de desenvolvimento |
 | pip-tools | Dependências fixadas (`requirements.in` → `requirements.txt`) |
-| Docker / Docker Compose | Execução em container |
+| Docker / Docker Compose | Execução em container; Xvfb, fluxbox, x11vnc e noVNC no estágio `visual` |
 
 Versões conforme `requirements.txt`.
 
@@ -49,7 +54,10 @@ Versões conforme `requirements.txt`.
 - **Docker:** Docker Desktop instalado e em execução (inclui o Docker Compose) e Git.
 
 ## 4. Início rápido
-Com Docker (desenvolvimento):
+O ambiente integrado (PostgreSQL, backend, bots e frontend) é iniciado pelo `compose.yml` do repositório
+`brasmoto-backend`; veja [10](#10-docker-estado-da-validação-e-limitações).
+
+Somente a API deste repositório, com Docker (desenvolvimento):
 ```powershell
 git clone <url-do-repositorio>
 cd brasmoto-bots
@@ -61,47 +69,54 @@ Verifique: `http://localhost:8081/api/v1/health` e `http://localhost:8081/docs`.
 Sem Docker, veja [7.1 Execução local](#71-execução-local).
 
 ## 5. Arquitetura e estrutura do projeto
-Clean Architecture + Portas e Adaptadores (hexagonal). As dependências apontam só para dentro
-(`interfaces` → `aplicacao` → `dominio`; `infraestrutura` implementa os contratos de `aplicacao`). A API é uma entrada
-separada, sem dependência do domínio dos bots, e `shared/` é genérico para qualquer bot. O teste
-`tests/unit/.../test_arquitetura.py` verifica a direção das dependências.
+Clean Architecture + Portas e Adaptadores (hexagonal). As dependências apontam para dentro
+(`interfaces`/`controller` → `aplicacao` → `dominio`; `infraestrutura` implementa os contratos de `aplicacao`).
+Cada bot tem os próprios controllers, requests e responses; a pasta `api/` guarda só o que é global (aplicação
+FastAPI e healthcheck). `shared/` é genérico para qualquer bot.
 
 ```
 src/brasmoto_bots/
-  bots/honda_treinamento/
-    dominio/                   Python puro: sem Playwright, AWS ou YAML
-      enumeracoes/             StatusDoLogin, StatusDaEtapa, EtapaMomentoMagico
-      objetos_de_valor/        Credenciais (ocultas nos logs), Chassi, Gabarito, ResultadoDoLogin, ResultadoDaEtapa
-      excecoes/                ErroDeDominio, CredenciaisInvalidas, ChassiInvalido
-      regras.py                CAPTCHA/MFA, erro de login, desfecho da matrícula, perguntas na tela
-    aplicacao/
-      contratos/entrada/       RealizarLogin, ProcessarMomentoMagico, VendedorPresente (usados pelos pontos de entrada)
-      contratos/saida/         PortalDeTreinamento, CursoMomentoMagico (implementados pela infraestrutura)
-      dto/requisicoes|respostas/  RequisicaoDeLogin, RespostaDeLogin, RequisicaoMomentoMagico,
-                               RespostaMomentoMagico, RespostaDoChassi (todos com id_execucao)
-      casos_de_uso/            CasoDeUsoLogin, CasoDeUsoMomentoMagico (uma tarefa com falha nunca lança exceção)
-    infraestrutura/
-      navegador/               SessaoDoNavegador, FalhaAoAbrirNavegador (Playwright/Chromium)
-      portal/                  PortalAcademia (PortalDeTreinamento), PaginasMomentoMagico (CursoMomentoMagico)
-    interfaces/cli/            comando_login, comando_momento_magico, VendedorNoTerminal (linha de comando)
-    configuracoes.py           configurações do bot (seção bots.honda_treinamento dos YAML de config/)
-    main.py                    raiz de composição: liga os adaptadores aos casos de uso
-  api/                         entrada HTTP (FastAPI), independente dos bots e da CLI
-    aplicacao.py               criar_aplicacao: monta o FastAPI
-    controladores/             health_controller (GET /api/v1/health)
+  api/                         entrada HTTP global
+    aplicacao.py               criar_aplicacao: monta o FastAPI e registra os routers
+    controller/                health_controller (GET /api/v1/health)
+      request/                 modelos de entrada globais (vazio)
+      response/                RespostaDeSaude
     main.py                    inicia o servidor Uvicorn
-  shared/                      genérico para qualquer bot (em inglês)
+  bots/momento_magico/
+    controller/                momento_magico_controller (POST /api/v1/momento-magico/execucoes)
+      request/                 SolicitacaoExecucao, ChassiSolicitado
+      response/                momento_magico_response: StatusVeiculo, StatusExecucao, ResultadoVeiculo,
+                               ResultadoExecucao (corpo do callback)
+    dominio/                   Python puro: sem Playwright, HTTP ou YAML
+      enumeracoes/             StatusDaEtapa, EtapaMomentoMagico
+      objetos_de_valor/        Credenciais (ocultas nos logs), ResultadoDaEtapa
+      excecoes/                ErroDeDominio, CredenciaisInvalidas, ChassiInvalido
+    aplicacao/
+      contratos/entrada/       ProcessarMomentoMagico
+      contratos/saida/         PortalDeTreinamento, CursoMomentoMagico (implementados pela infraestrutura)
+      dto/requisicoes|respostas/  RequisicaoMomentoMagico, RespostaMomentoMagico, RespostaDoChassi
+      casos_de_uso/            CasoDeUsoMomentoMagico (uma etapa com falha nunca lança exceção)
+    infraestrutura/
+      navegador/               SessaoDoNavegador (Playwright/Chromium)
+      portal/                  PortalAcademia (PortalDeTreinamento), PaginasMomentoMagico (CursoMomentoMagico)
+      integracao/              ClienteDeCallback (envio HTTP do resultado ao backend Java)
+    interfaces/
+      validacao_do_chassi.py   validar_chassi: valida e normaliza o chassi na entrada da API
+      integracao/              ExecutorDeExecucoes, traducao
+    configuracoes.py           configurações do bot (seção bots.momento_magico dos YAML de config/)
+    main.py                    raiz de composição: liga os adaptadores ao caso de uso do Momento Mágico
+  shared/                      genérico para qualquer bot
     configuration/             carregador dos YAML de config/ (loader) e configurações globais (application)
     exceptions/                BrasmotoError, ConfigError
     logging/                   configuração do console, linhas estruturadas `evento chave=valor`
+    modelos/                   ModeloBase (Pydantic: camelCase no JSON, imutável)
     observability/             id da execução propagado para todas as linhas de log
 config/                        application.yml, application-dev.yml, application-prod.yml
-  bots/honda-treinamento.yml   configurações próprias do bot (um arquivo por bot)
+  bots/momento-magico.yml      configurações próprias do bot (um arquivo por bot)
+docker/                        iniciar-visual.sh, verificar-saude.py (estágio visual)
 Dockerfile, compose.yml, compose.dev.yml, .dockerignore   execução em container
 requirements.in / requirements.txt   dependências diretas e fixadas
-tests/
-  unit/bots/honda_treinamento/         sem navegador, sem rede
-  integration/bots/honda_treinamento/  navegador real (página local); portal real é opcional
+screenshots/                   capturas de tela geradas em falhas (não versionadas)
 ```
 
 ## 6. Configuração
@@ -115,22 +130,36 @@ Ficam em `config/`, na raiz. O carregador os localiza pela raiz do projeto, em q
 | `application.yml` | Somente o global: `aplicacao`, `api` (host `0.0.0.0`, porta `8081`, prefixo `/api/v1`) e `logging` |
 | `application-dev.yml` | Desenvolvimento: API em `127.0.0.1`, log `DEBUG`, Chrome visível, ações em câmera lenta |
 | `application-prod.yml` | Produção: Chromium headless, velocidade máxima |
-| `bots/honda-treinamento.yml` | Tudo do bot Honda: seletores do login e fluxo do `momento_magico` |
+| `bots/momento-magico.yml` | Tudo do bot Honda: seletores do login, fluxo do `momento_magico` e `integracao` (callback) |
 
-O arquivo de um bot só é lido quando o bot é executado; a API sobe só com as configurações globais. Um novo bot ganha
-`config/bots/<nome>.yml` (chave `bots.<nome com _>`), carregado com `load_configuration("<nome>")`.
+O arquivo de um bot só é lido quando o bot é executado (na API, a cada execução recebida); a API sobe só com as
+configurações globais. Um novo bot ganha `config/bots/<nome>.yml` (chave `bots.<nome com _>`), carregado com
+`load_configuration("<nome>")`.
 
 ### 6.2 Ambiente, precedência e sobrescrita
 - `APP_ENV` (variável de ambiente do processo; padrão `dev`) escolhe o perfil `application-<APP_ENV>.yml`.
 - Precedência: variáveis de ambiente > perfil > `bots/<bot>.yml` > `application.yml`, com mesclagem profunda.
 - Qualquer chave pode ser sobrescrita por uma variável com o caminho completo dela em maiúsculas, por exemplo
-  `API_PORTA`, `LOGGING_NIVEL` e `BOTS_HONDA_TREINAMENTO_NAVEGADOR_HEADLESS`. O valor é convertido para o tipo do
-  YAML (texto, inteiro, decimal ou booleano: `true/false`, `1/0`, `yes/no`, `on/off`); valor inválido gera
-  `[ERRO DE CONFIGURAÇÃO]`.
+  `API_PORTA`, `LOGGING_NIVEL`, `BOTS_MOMENTO_MAGICO_NAVEGADOR_HEADLESS` e
+  `BOTS_MOMENTO_MAGICO_INTEGRACAO_URL_CALLBACK`. O valor é convertido para o tipo do YAML (texto, inteiro, decimal ou
+  booleano: `true/false`, `1/0`, `yes/no`, `on/off`); valor inválido gera `[ERRO DE CONFIGURAÇÃO]`.
 - Validações ao carregar: tempos maiores que zero, atrasos e pausas não negativos, velocidades de vídeo maiores que
-  zero e `navegador.canal` igual a `chrome` ou `chromium` (vazio usa o Chromium do Playwright).
+  zero, `navegador.canal` igual a `chrome` ou `chromium` (vazio usa o Chromium do Playwright), quantidade de perguntas
+  da avaliação igual à de textos configurados e parâmetros de callback maiores que zero.
 
-### 6.3 Variáveis de ambiente e credenciais
+### 6.3 Integração com o backend (`integracao`)
+| Chave | Padrão | Descrição |
+|---|---|---|
+| `integracao.url_callback` | `""` | URL para onde o bot envia o resultado de cada execução. Vazia: o `POST /execucoes` responde `503` |
+| `integracao.tentativas_callback` | `5` | Tentativas de envio do callback |
+| `integracao.intervalo_callback_s` | `15` | Intervalo base entre tentativas (cresce a cada tentativa: 15s, 30s, 45s...) |
+| `integracao.tempo_limite_callback_s` | `10` | Tempo limite de cada envio |
+
+O `config/bots/momento-magico.yml` está com uma URL temporária de desenvolvimento
+(`http://localhost:9999/api/v1/integracoes/momento-magico/resultados`), que será substituída pelo endereço real do
+backend Java. Dentro do Docker, `localhost` é o próprio container do bot.
+
+### 6.4 Variáveis de ambiente e credenciais
 | Variável | Obrigatória | Descrição |
 |---|---|---|
 | `HONDA_PORTAL_URL` | para o bot Honda | URL do portal, sem usuário/senha; `https://` em `prod` |
@@ -143,7 +172,8 @@ O arquivo de um bot só é lido quando o bot é executado; a API sobe só com as
 - **Desenvolvimento:** copie `.env.example` para `.env` e preencha. O `.env` só é lido quando o ambiente é `dev` e é
   ignorado pelo Git. Um `APP_ENV` escrito dentro do `.env` nunca é usado.
 - **Produção:** o `.env` é ignorado; use variáveis de ambiente ou o mecanismo de segredos do ambiente de execução.
-- A API não exige as credenciais Honda. Credenciais nunca ficam em YAML, Dockerfile, Compose ou README.
+- A API sobe sem as credenciais Honda; elas só são exigidas quando uma execução é processada. Credenciais nunca ficam
+  em YAML, Dockerfile, Compose ou README.
 
 ## 7. Execução
 
@@ -157,20 +187,23 @@ copy .env.example .env
 $env:PYTHONPATH = "src"
 ```
 ```powershell
-python -m brasmoto_bots.api.main                                                        # API em 127.0.0.1:8081 (dev)
-python -m brasmoto_bots.bots.honda_treinamento.main                                     # bot Honda: somente login
-python -m brasmoto_bots.bots.honda_treinamento.main momento-magico 9C2XXXXXXXXXXXXXX 9C2YYYYYYYYYYYYYY
+python -m brasmoto_bots.api.main          # API em 127.0.0.1:8081 (dev)
 ```
+O bot é operado somente pela API (Swagger em `/docs` ou Postman). Os chassis devem ser os que o vendedor realmente
+entregou; o bot não procura nem testa números.
 
 ### 7.2 Docker: arquivos
 | Arquivo | Responsabilidade |
 |---|---|
-| `Dockerfile` | Imagem `python:3.15.3-slim-bookworm`: instala `libatomic1`, as dependências de `requirements.txt` e o Chromium do Playwright com as bibliotecas de sistema; copia `src/` e `config/`; roda como usuário `bots` (sem root) e inicia a API com `python -m brasmoto_bots.api.main`. Expõe a porta 8081. |
+| `Dockerfile` | Imagem `python:3.15.3-slim-bookworm` com três estágios. `base`: `libatomic1`, dependências de `requirements.txt`, Chromium do Playwright com as bibliotecas de sistema, `src/`, `config/` e a pasta `screenshots` do usuário `bots`. `visual`: acrescenta Xvfb, fluxbox, x11vnc, noVNC e websockify e inicia `docker/iniciar-visual.sh` (navegador visível). `api` (padrão): somente a API. Roda como usuário `bots` (sem root). |
+| `docker/iniciar-visual.sh` | Sobe o Xvfb em `:99`, o fluxbox, o x11vnc (somente `127.0.0.1` dentro do container, sem senha) e o noVNC na porta 6080; depois inicia a API. |
+| `docker/verificar-saude.py` | Healthcheck do estágio `visual`: API respondendo, display ativo, VNC e noVNC abertos. |
 | `compose.yml` | Serviço `brasmoto-bots` em **produção**: `APP_ENV=prod`, porta `8081:8081`, `restart: unless-stopped`, healthcheck em `/api/v1/health`, logs rotacionados e `HONDA_*` repassadas do ambiente. Sem `env_file`. |
 | `compose.dev.yml` | Sobreposição de **desenvolvimento**: `APP_ENV=dev`, `API_HOST=0.0.0.0` (o `127.0.0.1` do perfil dev não seria acessível de fora do container), `env_file: .env` opcional e `restart: "no"`. |
-| `.dockerignore` | Mantém fora do build `.git`, `.venv`, `.env` e `.env.*` (exceto `.env.example`), caches, `tests/`, logs e capturas de tela. `src/` e `config/` não são excluídos. |
+| `.dockerignore` | Mantém fora do build `.git`, `.venv`, `.env` e `.env.*` (exceto `.env.example`), caches, logs e capturas de tela. `src/` e `config/` não são excluídos. |
 
-O `.env` nunca entra na imagem.
+O `.env` nunca entra na imagem. O `config/` entra: uma alteração nos YAML só vale no container depois de reconstruir
+a imagem.
 
 ### 7.3 Docker: desenvolvimento
 ```powershell
@@ -217,152 +250,197 @@ Em desenvolvimento, acrescente `-f compose.yml -f compose.dev.yml` logo após `d
 FastAPI, Uvicorn, Playwright e o Chromium (com o Chrome Headless Shell em `/ms-playwright`) e tem cerca de 2 GB.
 
 ## 8. API HTTP
-Base: `http://localhost:8081`. O prefixo `/api/v1` (`api.prefixo`) vale para os endpoints da aplicação; a documentação
-automática fica na raiz.
+Base: `http://localhost:8081` (no ambiente integrado do `brasmoto-backend`, `http://bots:8081`, acessível só pela rede
+interna do Compose). O prefixo `/api/v1` (`api.prefixo`) vale para os endpoints da aplicação; a documentação
+automática fica na raiz. O JSON usa camelCase.
 
 | Recurso | Método e URL |
 |---|---|
-| Healthcheck | `GET http://localhost:8081/api/v1/health` → `{"status":"UP","nome":"brasmoto-bots","ambiente":"dev"}` |
-| Swagger | `http://localhost:8081/docs` |
-| ReDoc | `http://localhost:8081/redoc` |
-| OpenAPI | `http://localhost:8081/openapi.json` |
+| Healthcheck | `GET /api/v1/health` → `{"status":"UP","nome":"brasmoto-bots","ambiente":"dev"}` |
+| Execução do Momento Mágico | `POST /api/v1/momento-magico/execucoes` |
+| Swagger | `/docs` |
+| ReDoc | `/redoc` |
+| OpenAPI | `/openapi.json` |
 
-Não há outros endpoints nem autenticação nesta etapa.
+Não há autenticação: a proteção é a rede interna do Docker.
 
-## 9. Bot Honda (honda_treinamento)
+### 8.1 `POST /api/v1/momento-magico/execucoes`
+Corpo:
+```json
+{
+  "chassis": [
+    { "veiculoId": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "chassi": "9C2XXXXXXXXXXXXXX" }
+  ]
+}
+```
+
+| Resposta | Situação |
+|---|---|
+| `202` sem corpo | execução aceita; o processamento continua em segundo plano |
+| `409` | já existe uma execução em andamento (o bot processa uma por vez) |
+| `422` | corpo inválido (lista vazia, `chassi` vazio, `veiculoId` que não é UUID) |
+| `503` | configuração inválida (por exemplo, `integracao.url_callback` vazia) |
+
+O formato do chassi não é validado no corpo: cada chassi inválido volta individualmente como `ERRO` no callback e os
+válidos são processados. Os chassis repetidos são processados uma vez.
+
+Atenção: no Swagger, "Try it out" neste endpoint inicia uma execução real no portal Honda.
+
+### 8.2 Callback do resultado
+Ao terminar, o bot envia `POST` para `integracao.url_callback` com:
+```json
+{
+  "status": "CONCLUIDO",
+  "quantidadeProcessada": 2,
+  "quantidadeConcluida": 1,
+  "quantidadeErro": 0,
+  "mensagem": "Execução finalizada em 912s.",
+  "veiculos": [
+    { "veiculoId": "...", "chassi": "...", "status": "CONCLUIDO", "mensagem": "[verificacao_da_conclusao] ..." },
+    { "veiculoId": "...", "chassi": "...", "status": "FALHA_TEMPORARIA", "mensagem": "Não processado nesta execução; ..." }
+  ]
+}
+```
+
+| `status` da execução | Significado |
+|---|---|
+| `CONCLUIDO` | o login foi feito e o lote foi percorrido, independentemente do resultado de cada veículo |
+| `ERRO` | a execução não pôde ser feita (falha no login, no navegador ou falha geral) |
+
+| `status` do veículo | Quando |
+|---|---|
+| `CONCLUIDO` | o portal confirmou a conclusão, ou o chassi já estava cadastrado ou concluído no curso (registrado no log `resultado.ja_cadastrado_considerado_concluido`) |
+| `FALHA_TEMPORARIA` | pode ser tentado de novo: bloqueio (MFA, Access Denied, sessão perdida, matrícula em andamento de outro chassi), erro técnico, prazo do vendedor esgotado, login com falha ou chassi não processado porque o lote parou |
+| `ERRO` | chassi com formato inválido, ou falha de uma etapa (por exemplo, matrícula recusada pelo portal ou vídeo recusado) |
+
+`quantidadeConcluida` conta os `CONCLUIDO`; `quantidadeErro`, os `ERRO`. A `mensagem` de cada veículo começa pela
+etapa em que ele parou (`[matricula]`, `[video]`, `[abertura_da_avaliacao]`, `[resposta_do_vendedor]`,
+`[verificacao_da_conclusao]`). Recusas `4xx` do backend (exceto `408` e `429`) não são repetidas.
+
+## 9. Bot Honda (momento_magico)
 
 ### 9.1 Escopo
-- `login`: abre o navegador, abre o portal e faz o login.
-- `momento-magico CHASSI [CHASSI ...]`: faz o login uma vez e, para cada chassi, matricula no Momento Mágico (ou
-  retoma o curso em andamento), assiste ao vídeo inteiro em 1.5x, abre a avaliação, responde pelo gabarito, envia e só
-  considera concluído quando o portal confirma a conclusão. Com o gabarito completo, nada é digitado no terminal.
+- Momento Mágico (pela API): faz o login uma vez e, para cada chassi, matricula no Momento Mágico (ou retoma o curso
+  em andamento), assiste ao vídeo inteiro, abre a avaliação, acompanha o vendedor respondendo e só considera concluído
+  quando o portal confirma a conclusão.
 
-### 9.2 Regras do fluxo, status e códigos de saída
-Comandos de execução: [7.1](#71-execução-local).
+### 9.2 Etapas e status internos
+Por chassi: `matricula` → `video` → `abertura_da_avaliacao` → `resposta_do_vendedor` → `verificacao_da_conclusao`. O
+chassi para na primeira etapa sem sucesso. Se as etapas terminarem antes da verificação da conclusão, o resultado é
+`ERRO`.
 
-Momento Mágico: um `login` e, por chassi, `matricula` → `video` → `abertura_da_avaliacao` →
-`resposta_da_avaliacao` → `envio_da_avaliacao` → `verificacao_da_conclusao`. O chassi para na
-primeira etapa sem sucesso. Resultado por chassi:
+| Status (`StatusDaEtapa`) | Significado | Lote | Status enviado ao backend |
+|---|---|---|---|
+| `SUCESSO` | o portal mostrou um indicador de conclusão (`momento_magico.avaliacao.indicadores_de_conclusao`) depois da finalização pelo vendedor | próximo chassi | `CONCLUIDO` |
+| `JA_CONCLUIDO` | chassi duplicado ("Erro ao salvar ficha: Número de chassis já cadastrado no curso" com "Curso: Momento Mágico", "Turma: Momento Mágico" e o próprio chassi no campo CHASSI); já cadastrado com indicador de conclusão; curso retomado ou avaliação que já mostram a conclusão. Nada é repetido | próximo chassi | `CONCLUIDO` |
+| `AGUARDANDO_VENDEDOR` | o prazo do acompanhamento (`momento_magico.avaliacao.prazo_resposta_vendedor_ms`, 30 min) terminou sem a avaliação finalizada | **o lote para** | `FALHA_TEMPORARIA` |
+| `FALHA` | já cadastrado sem conclusão confirmada, outro erro de matrícula, vídeo recusado, sequência obrigatória bloqueada, recusa durante o acompanhamento, conclusão não exibida a tempo (print em `screenshots/`) | próximo chassi | `ERRO` |
+| `BLOQUEADO` | verificação adicional (código de verificação, autenticação em dois fatores/MFA), Access Denied, sessão perdida, matrícula em andamento sem o chassi na tela, falha ao voltar à página inicial, estado da avaliação não identificado ou contraditório | **o lote para** | `FALHA_TEMPORARIA` |
+| `ERRO` | falha técnica (tempo esgotado, elemento não encontrado, exceção) | próximo chassi | `FALHA_TEMPORARIA` |
 
-| Status | Significado | Lote |
-|---|---|---|
-| `SUCESSO` | o portal mostrou um indicador de conclusão (`momento_magico.avaliacao.indicadores_de_conclusao`) depois do envio; abrir, responder ou enviar, sozinhos, nunca são sucesso | próximo chassi |
-| `JA_CONCLUIDO` | chassi duplicado: "Erro ao salvar ficha: Número de chassis já cadastrado no curso" com "Curso: Momento Mágico", "Turma: Momento Mágico" e o próprio chassi no campo CHASSI (sem salvar de novo, sem consultar a página inicial, sem print); ou já cadastrado com um indicador de conclusão na página; ou curso retomado que já mostra a conclusão. Nada é repetido | próximo chassi, **não é falha** |
-| `FALHA` | já cadastrado fora do cenário do chassi duplicado e sem conclusão confirmada (o bot volta à página inicial e consulta o curso antes de classificar), outro erro de matrícula, envio recusado, conclusão não exibida a tempo (print em `screenshots/`) | próximo chassi, falha |
-| `ERRO` | falha técnica (tempo esgotado, elemento não encontrado) | próximo chassi, falha |
-| `BLOQUEADO` | CAPTCHA/MFA, Access Denied, sessão perdida (o portal volta à tela de login), matrícula em andamento sem o chassi na tela, falha ao voltar à página inicial, estado da avaliação não identificado, pergunta fora do gabarito validado, ou gabarito incompleto sem vendedor presente | o lote para; o restante não é processado |
+O login usa os mesmos status (`SUCESSO`, `FALHA`, `BLOQUEADO`, `ERRO`). Um login sem sucesso para o lote antes de
+qualquer chassi. O portal só permite um Momento Mágico em andamento por vez: um chassi que fica no meio do curso
+impede a matrícula dos seguintes.
 
-Lote: os chassis são processados um por vez, na ordem da linha de comando, na mesma sessão. O
-resultado de cada chassi aparece no terminal assim que ele termina (`Chassi N (...): STATUS`,
-etapa e mensagem); depois que o navegador fecha, aparece o `RESUMO DO LOTE` (total, contagem por
-status e não processados). Nada é gravado em arquivo ou banco nesta etapa.
-
-Matrícula ou retomada (a página inicial do portal é a referência; o bot não guarda progresso):
-- Momento Mágico em "Cursos em andamento": clica em "Continuar estudando" e não matricula de novo.
-  A matrícula existente só é usada se o número do chassi atual aparecer no card do curso ou na
-  página do curso aberta; sem isso o chassi é `BLOQUEADO` e nada é feito no curso (o histórico não
-  serve de prova: ele não mostra o chassi). Ainda não foi conferido se o portal real mostra o
-  chassi nessas telas; se não mostrar, toda retomada para em `BLOQUEADO`. A avaliação continua
-  obrigatória. Se o curso retomado já mostrar a conclusão, o chassi é `JA_CONCLUIDO`.
-- "Você não está matriculado em nenhum curso": clica no "Clique aqui" dessa mensagem e matricula
-  (catálogo, "Saiba mais", "Matricule-se", "Não possuo QR Code"). A presença de "Meu Histórico" só
-  vai para o log. Sem "Matricule-se", `FALHA`. Antes de "Salvar", o bot confere o chassi no campo e
+### 9.3 Matrícula ou retomada
+A página inicial do portal é a referência; o bot não guarda progresso.
+- Momento Mágico em "Cursos em andamento": clica em "Continuar estudando" e não matricula de novo. A matrícula
+  existente só é usada se o número do chassi atual aparecer no card do curso ou na página do curso aberta; sem isso o
+  chassi é `BLOQUEADO` e nada é feito no curso (o histórico não mostra o chassi). Se o curso retomado já mostrar a
+  conclusão, o chassi é `JA_CONCLUIDO`.
+- "Você não está matriculado em nenhum curso": clica no "Clique aqui" dessa mensagem e matricula (catálogo,
+  "Saiba mais", "Matricule-se", "Não possuo QR Code"). Antes de "Salvar", o bot confere o chassi no campo e
   "Curso: Momento Mágico" e "Turma: Momento Mágico"; se algo não conferir, `FALHA` sem salvar.
-- Nenhum dos dois: `FALHA` (ou `BLOQUEADO` diante de CAPTCHA/MFA); o catálogo não é procurado por outro caminho.
-- Depois de uma interrupção, basta executar de novo com o mesmo chassi.
-- Os textos "Cursos em andamento", "Continuar estudando" e a mensagem de não matriculado ainda não
-  foram conferidos no portal real.
+- Nenhum dos dois: `FALHA` (ou `BLOQUEADO` diante de verificação adicional/MFA ou Access Denied).
+- Depois de uma interrupção, basta enviar o mesmo chassi de novo.
 
-Vídeo:
-- O estado do player (`ended`) nunca prova a conclusão. Enquanto o portal não mostrar a atividade
-  concluída (`momento_magico.video.indicadores_concluido`, vazio até ser validado), o vídeo volta a
-  00:00 pelo próprio player e é reproduzido inteiro em 1.5x (`momento_magico.video.velocidade`; se o player trocar a velocidade, ela é reposta); os trechos reproduzidos são conferidos.
-- Depois do fim, o bot espera `momento_magico.video.espera_registro_ms` e sai do player pelo X (ou
-  por "Próximo", se não houver X).
-- Se o portal abrir a janela "Atenção" ("Você não assistiu o video até o final... Deseja realmente
-  sair desta tela?"), o bot clica em "Não" (nunca em "Sim"), fica no player, volta o vídeo a 00:00
-  e reproduz inteiro de novo em 2x (`momento_magico.video.velocidade_segunda_tentativa`). Se a
-  janela aparecer de novo, o chassi é `FALHA` com print; não há terceira tentativa. Nenhum outro
-  clique é feito com essa janela aberta. Os textos são comparados sem acento ("video" = "vídeo").
-- O reinício e a velocidade usam o próprio elemento de vídeo do player (`currentTime = 0`,
-  `playbackRate`); os botões visuais do player não são usados porque não foram mapeados.
-- Se a avaliação mostrar "Sequência obrigatória não realizada", o chassi termina em `FALHA` e a
-  tentativa única não é iniciada.
+### 9.4 Vídeo
+- O estado do player (`ended`) nunca prova a conclusão. O vídeo volta a 00:00 pelo próprio player e é reproduzido
+  inteiro em 1.5x (`momento_magico.video.velocidade`; se o player trocar a velocidade, ela é reposta); os trechos
+  reproduzidos são conferidos.
+- Depois do fim, o bot espera `momento_magico.video.espera_registro_ms` e sai do player pelo X (ou por "Próximo").
+- Se o portal abrir a janela "Atenção" ("Você não assistiu o video até o final... Deseja realmente sair desta
+  tela?"), o bot clica em "Não" (nunca em "Sim"), volta o vídeo a 00:00 e reproduz inteiro de novo em 2x
+  (`momento_magico.video.velocidade_segunda_tentativa`). Se a janela aparecer de novo, o chassi é `FALHA` com print;
+  não há terceira tentativa.
+- O reinício e a velocidade usam o próprio elemento de vídeo (`currentTime = 0`, `playbackRate`).
+- No primeiro lote real, o portal recusou o vídeo nas duas velocidades; a causa ainda não foi identificada.
 
-Avaliação (as perguntas são declarações do vendedor: "Confirmo que visualizei...", "Estou ciente de
-que a Honda poderá entrar em contato..."):
-- Com `momento_magico.avaliacao.respostas` completo (todas as `quantidade_de_perguntas`), o bot
-  clica no "Sim" do aviso de tentativa única (uma vez por chassi) e marca as respostas do gabarito,
-  sem nenhuma confirmação no terminal, em navegador visível ou headless.
-- Com o gabarito incompleto, o bot nunca inicia a tentativa: o vendedor responde no navegador visível
-  e pressiona ENTER; em headless nada é iniciado (`BLOQUEADO`, saída 1).
-- As duas perguntas estão validadas (textos exatos do portal, resposta `SIM`). Cada alternativa só
-  conta como marcada quando a seleção é conferida na tela; uma pergunta não reconhecida para a
-  avaliação (`BLOQUEADO`) e "Finalizar Avaliação" só é clicado com as duas conferidas.
-- Clicar em "Finalizar Avaliação" não é conclusão. O indicador é a mensagem do portal "Você já
-  navegou por todo o conteúdo e atingiu o aproveitamento necessário para aprovação" (vista em
-  prints do portal real). `Aproveitamento: 100,00%` não é usado porque nunca foi validado.
-- Depois da finalização, as telas são conduzidas em ordem, cada uma com a própria espera:
-  1. tela de resultado ("Finalizada em:" e "Nota:"), esperada por até
-     `momento_magico.avaliacao.tela_de_resultado.tempo_espera_ms`; data e nota vão para o log e
-     sozinhas não provam a conclusão;
-  2. o X dessa tela (o único X no canto superior direito do bloco do resultado; "Anterior" e
-     expandir nunca são clicados), e o bot espera a tela sumir;
-  3. a mensagem de aprovação (janela "Aviso" na página Histórico), esperada por até
-     `tempo_limite_conclusao_ms`;
-  4. o "OK" dessa janela, só com a mensagem visível e só dentro dela;
-  5. a janela "Deseja Avaliar ou Comentar sobre o curso?", fechada por "Fechar" se aparecer, sem
-     estrelas, comentário nem "Comentar" (ela nunca conta como conclusão). O botão é localizado
-     pelo HTML real (`button[aria-label="Fechar a modal"][ng-click="closeModalAvaliarCurso()"]`,
-     `momento_magico.avaliacao.janela_avaliacao_do_curso.seletor_fechar`), na página e em
-     iframes; o clique é o normal do Playwright, só com um botão visível e habilitado, com prazo
-     curto. Se a janela não fechar, o log `avaliacao.janela_do_curso_nao_fechada` recebe print,
-     URL, HTML da janela e a exceção completa, e o fluxo segue (a aprovação já foi vista).
-  Se uma tela esperada não aparecer, o chassi é `FALHA` com o estado atual (telas conhecidas na
-  tela), a URL e um print. Se o portal mostrar a aprovação sem a tela de resultado, os passos 1 e 2
-  são pulados (log `avaliacao.resultado_nao_exibido`).
-- O fluxo completo de resposta, envio e conclusão ainda NÃO foi executado no portal real.
-- Diálogos do navegador (`confirm`/`alert`) são recusados, nunca aceitos.
+### 9.5 Avaliação
+- O bot abre a avaliação ("Visualização de Conteúdo") e lê o estado: aviso de tentativa única, pergunta na tela,
+  aprovação ou bloqueio. Não clica no aviso, nas alternativas, em "Finalizar Avaliação" nem na confirmação.
+- O bot não avisa ninguém quando a avaliação abre. Quem estiver no navegador visível (noVNC) clica em "Sim" no aviso,
+  responde às duas perguntas e finaliza. Enquanto isso, o bot só acompanha a tela
+  e registra no log: tentativa iniciada, pergunta exibida e alternativas visíveis, alternativa marcada pelo vendedor,
+  janela "Avaliação - Finalizar" aberta, ambígua ou fechada, e perguntas simultâneas.
+- Recusa do portal durante o acompanhamento (sequência bloqueada ou vídeo não concluído) termina o chassi em `FALHA`;
+  sessão perdida, em `BLOQUEADO`; prazo esgotado, em `AGUARDANDO_VENDEDOR`.
+- Diálogos do navegador (`confirm`/`alert`) são recusados pelo bot, exceto enquanto o vendedor está no controle.
+- O acompanhamento ainda não foi executado no portal real.
 
-Entre um chassi e outro, o bot volta à página inicial por uma navegação completa (passando por
-`about:blank`), porque mudar só o endereço depois do "#" é navegação interna do portal e reabre a
-janela "Deseja realmente sair desta tela?". O chassi seguinte só começa quando a página inicial
-mostra o curso em andamento ou a mensagem de não matriculado; se ela não carregar (por exemplo, com
-a janela "Aviso" da aprovação ainda pendente por cima do Histórico), o lote para (`BLOQUEADO`, com
-estado atual, URL e print em `screenshots/momento_magico_pagina_inicial.png`).
-Um login com falha ou bloqueado para o lote antes de qualquer chassi. Qualquer chassi inválido na
-lista rejeita o lote antes de o navegador abrir; repetidos são processados uma vez. Código de saída
-0 quando nenhum chassi falhou (`JA_CONCLUIDO` incluído); caso contrário, 1. O log termina com
-`lote.finalizado ... concluidos=N ja_concluidos=N falhas=N nao_processados=N`.
-Os chassis devem ser os que o vendedor realmente entregou; o bot não procura nem testa números.
-Cada execução recebe um id mostrado em todas as linhas de log, por exemplo
-`INFO [35cd45fa9ef5] login.finalizado status=SUCESSO duracao_ms=8123 mensagem='...'`.
-Status do login: `SUCESSO`, `FALHA`, `BLOQUEADO` (CAPTCHA/MFA — para e precisa de uma pessoa; sem contorno) ou `ERRO`.
-Código de saída: 0 sucesso, 1 falha/bloqueio/erro (inclusive falha ao abrir o navegador), 2 erro de configuração.
-Outro arquivo de variáveis pode ser usado com `$env:ENV_FILE`.
+### 9.6 Verificação da conclusão
+Finalizar a avaliação não é conclusão. O indicador é a mensagem do portal "Você já navegou por todo o conteúdo e
+atingiu o aproveitamento necessário para aprovação". Depois da finalização, as telas são conduzidas em ordem:
+1. tela de resultado ("Finalizada em:" e "Nota:"), esperada por até
+   `momento_magico.avaliacao.tela_de_resultado.tempo_espera_ms`; data e nota vão para o log e sozinhas não provam a
+   conclusão;
+2. o X dessa tela, e o bot espera a tela sumir;
+3. a mensagem de aprovação (janela "Aviso"), esperada por até `tempo_limite_conclusao_ms`;
+4. o "OK" dessa janela, só com a mensagem visível;
+5. a janela "Deseja Avaliar ou Comentar sobre o curso?", fechada por "Fechar" se aparecer, sem estrelas nem
+   comentário (ela nunca conta como conclusão). Se não fechar, o log `avaliacao.janela_do_curso_nao_fechada` recebe
+   print e detalhes, e o fluxo segue.
+
+Se uma tela esperada não aparecer, o chassi é `FALHA` com o estado atual, a URL e um print. Se o portal mostrar a
+aprovação sem a tela de resultado, os passos 1 e 2 são pulados.
+
+### 9.7 Lote e logs
+- Os chassis são processados um por vez, na ordem recebida, na mesma sessão do navegador. Entre um chassi e outro, o
+  bot volta à página inicial por uma navegação completa (passando por `about:blank`).
+- Cada execução recebe um id mostrado em todas as linhas de log, por exemplo
+  `INFO [35cd45fa9ef5] etapa.finalizada etapa=login status=SUCESSO duracao_ms=8123 mensagem='...'`. O log do lote termina com
+  `lote.finalizado ... concluidos=N ja_concluidos=N falhas=N nao_processados=N`.
 
 ## 10. Docker: estado da validação e limitações
 
+### Navegador visível (integração com o backend)
+O serviço `bots` do `compose.yml` do `brasmoto-backend` usa o estágio `visual` com o perfil `dev` (`APP_ENV=dev`),
+`BOTS_MOMENTO_MAGICO_NAVEGADOR_CANAL=chromium` (a imagem não tem Google Chrome) e
+`BOTS_MOMENTO_MAGICO_NAVEGADOR_HEADLESS=false`. As credenciais vêm de `env_file: ../brasmoto-bots/.env` e não entram
+na imagem. A porta 8081 fica acessível só pela rede interna do Compose; o noVNC é publicado somente em
+`127.0.0.1:6080`, em `http://127.0.0.1:6080/vnc.html`, sem senha: o acesso é limitado à própria máquina, e a porta
+VNC (5900) não sai do container. As duas perguntas da avaliação são respondidas apenas pela pessoa, pelo noVNC.
+
+Para acessar o Swagger do bot nesse ambiente sem alterar o compose, use um redirecionamento temporário:
+```powershell
+docker run --rm -p 127.0.0.1:8081:8081 --network brasmoto-backend_default alpine/socat TCP-LISTEN:8081,fork,reuseaddr TCP:bots:8081
+```
+
 | Item | Situação |
 |---|---|
-| Build da imagem Docker | validado |
-| API no container (`/api/v1/health` e healthcheck com 200) | validado com `docker run` |
-| Chromium e bibliotecas de sistema na imagem | validado (`ldd` sem bibliotecas faltando); o navegador não foi iniciado |
-| `docker compose up` completo | não executado |
-| Automação Honda dentro do container | **não validada** |
-| Fluxo completo de resposta, envio e conclusão no portal real | **não executado** |
-
-O ambiente do container foi preparado para executar o navegador, mas não há confirmação de que o treinamento Honda
-funcione em Docker.
+| Build da imagem e `docker compose up` do ambiente integrado | validado |
+| Chromium visível no noVNC | validado |
+| Login no portal dentro do container | validado |
+| Matrícula no portal dentro do container | validada |
+| Vídeo | **recusado pelo portal** no primeiro lote real |
+| Acompanhamento da avaliação e conclusão no portal real | **não executados** |
+| Contrato atual com o backend Java (request só com `chassis`, `202` sem corpo, callback sem id na URL) | **pendente de ajuste no backend** |
 
 Limitações conhecidas:
-- O portal hoje nega navegadores headless ("Access Denied") e o Momento Mágico exige um vendedor diante do navegador
-  visível quando o gabarito está incompleto. O perfil `prod` usa Chromium headless.
-- O perfil `dev` usa `canal: chrome` (Google Chrome), que a imagem não instala. Para tentar o bot no container seria
-  preciso sobrescrever `BOTS_HONDA_TREINAMENTO_NAVEGADOR_CANAL=chromium` e
-  `BOTS_HONDA_TREINAMENTO_NAVEGADOR_HEADLESS=true`.
+- O backend Java ainda envia o corpo antigo (`execucaoBotId`, `tipoBot`, `urlCallback`, `dados`), espera um corpo no
+  `202`, consulta `GET /situacao` (removido) e monta o callback com o id da execução na URL.
+- A execução em andamento fica só em memória: se o container reiniciar, ela se perde. Não há deduplicação de
+  solicitações repetidas depois que uma execução termina.
+- O portal nega navegadores headless ("Access Denied"); o perfil `prod` usa Chromium headless.
+- O perfil `dev` usa `canal: chrome` (Google Chrome), que a imagem não instala; no container é preciso
+  `BOTS_MOMENTO_MAGICO_NAVEGADOR_CANAL=chromium`.
+- O `compose.yml` deste repositório é de produção (headless) e publica a porta 8081 em todas as interfaces.
 - O `requirements.txt` foi compilado no Windows e não inclui o `uvloop`; no Linux o Uvicorn usa o loop padrão do Python.
-- Não há tentativa de contornar CAPTCHA ou MFA: o bot para e precisa de uma pessoa.
+- O bot não detecta CAPTCHA nem espera alguém resolvê-lo: se o portal exigir um, o login termina em `FALHA`
+  (formulário de login ainda visível) e os chassis voltam como `FALHA_TEMPORARIA`. Não há tentativa de contornar
+  CAPTCHA ou MFA.
+- Não há aviso quando a avaliação abre: se ninguém finalizar no noVNC dentro de 30 min, o chassi termina em
+  `AGUARDANDO_VENDEDOR` e o lote para.
 
 ## 11. Gerenciamento de dependências
 Managed with [pip-tools](https://pip-tools.readthedocs.io/). Only the `.in` files are edited by hand;
@@ -395,7 +473,7 @@ pip-compile --strip-extras requirements-dev.in
 pip-sync requirements.txt requirements-dev.txt
 ```
 
-Update dependencies (deliberately, then run the tests):
+Update dependencies (deliberately):
 ```
 pip-compile --strip-extras --upgrade-package playwright requirements.in   # a single package
 pip-compile --strip-extras --upgrade requirements.in                      # everything
@@ -406,15 +484,7 @@ playwright install chromium   # a new Playwright version needs its matching brow
 Always compile `requirements.in` before `requirements-dev.in`, since the latter is constrained by it.
 
 ## 12. Testes
-```
-$env:PYTHONPATH = "src"
-python -m unittest discover -s tests -t .               # tudo
-python -m unittest discover -s tests/unit -t .          # só unitários (rápidos, sem navegador)
-python -m unittest discover -s tests/integration -t .   # navegador real em uma página local
-$env:CANAL_NAVEGADOR_INTEGRACAO = ""                    # opcional: Chromium do Playwright em vez do Chrome
-$env:EXECUTAR_TESTES_PORTAL_REAL = "1"                  # + conferência do portal real (navegador visível,
-python -m unittest discover -s tests/integration -t .   #   nunca envia credenciais)
-```
+O projeto não tem testes automatizados: o diretório `tests/` foi removido.
 
 ## 13. Segurança
 - Credenciais só por variável de ambiente (`.env` em desenvolvimento, ignorado pelo Git; segredos do ambiente em
@@ -422,9 +492,10 @@ python -m unittest discover -s tests/integration -t .   #   nunca envia credenci
 - Usuário e senha ficam fora do `repr` dos objetos e dos logs.
 - A imagem roda como usuário sem privilégios e o Compose usa `no-new-privileges`.
 - Em produção, `HONDA_PORTAL_URL` exige `https://`.
-- A API escuta em `0.0.0.0` fora do perfil dev e não tem autenticação nesta etapa; a documentação (`/docs`) fica
-  acessível a quem alcançar a porta.
+- A API não tem autenticação. No ambiente integrado, a porta 8081 não é publicada e o noVNC fica só em `127.0.0.1`.
+  Pelo `compose.yml` deste repositório, a API e a documentação (`/docs`) ficam acessíveis a quem alcançar a porta.
+- O bot não responde à avaliação nem contorna CAPTCHA ou MFA.
 
 ## 14. Fora do escopo atual
-Processamento em background e filas, integração HTTP com o backend Java, autenticação da API, novos bots e integração
-com o AWS Secrets Manager (a estrutura de configuração por variáveis de ambiente foi mantida para isso).
+Fila persistente e mais de uma execução simultânea, autenticação da API, novos bots e integração com o AWS Secrets
+Manager (a estrutura de configuração por variáveis de ambiente foi mantida para isso).

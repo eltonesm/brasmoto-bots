@@ -1,5 +1,5 @@
 bots:
-  honda_treinamento:
+  momento_magico:
     navegador:
       canal: chromium
       headless: true

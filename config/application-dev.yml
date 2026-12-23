@@ -5,7 +5,7 @@ api:
   host: 127.0.0.1
 
 bots:
-  honda_treinamento:
+  momento_magico:
     navegador:
       canal: chrome
       headless: false
