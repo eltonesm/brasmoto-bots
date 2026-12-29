@@ -21,7 +21,7 @@ _RESULTADO_POR_STATUS = {
     StatusDaEtapa.SUCESSO: StatusVeiculo.CONCLUIDO,
     StatusDaEtapa.JA_CONCLUIDO: StatusVeiculo.CONCLUIDO,
     StatusDaEtapa.AGUARDANDO_VENDEDOR: StatusVeiculo.FALHA_TEMPORARIA,
-    StatusDaEtapa.FALHA: StatusVeiculo.ERRO,
+    StatusDaEtapa.FALHA: StatusVeiculo.FALHA_TEMPORARIA,
     StatusDaEtapa.BLOQUEADO: StatusVeiculo.FALHA_TEMPORARIA,
     StatusDaEtapa.ERRO: StatusVeiculo.FALHA_TEMPORARIA,
 }

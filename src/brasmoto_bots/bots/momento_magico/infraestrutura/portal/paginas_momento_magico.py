@@ -400,6 +400,10 @@ class PaginasMomentoMagico:
                                                             *m.indicadores_de_conclusao])
         except PlaywrightTimeout:
             pass
+        return self._continuar_curso_em_andamento(chassi, no_card, f"por {m.texto_continuar_estudando!r}")
+
+    def _continuar_curso_em_andamento(self, chassi: str, no_card: bool, origem: str) -> ResultadoDaEtapa:
+        m, pagina = self._m, self._pagina
         texto = self._texto_da_pagina()
         if palavra := encontrar_palavra_de_bloqueio(texto):
             return self._falhou("matricula", f"Verificação de segurança ao retomar o curso ({palavra!r}).",
@@ -407,10 +411,8 @@ class PaginasMomentoMagico:
         if self._sessao_perdida():
             return self._falhou("matricula", _SESSAO_PERDIDA, StatusDaEtapa.BLOQUEADO)
         indicador = _encontrar_indicador(texto, m.indicadores_de_conclusao)
-        if not indicador and not pagina.locator("video").count() \
-            and m.texto_topico_video.lower() not in texto.lower() and m.texto_avaliacao.lower() not in texto.lower():
-            return self._falhou("matricula", f"A página do curso não abriu depois de "
-                                             f"{m.texto_continuar_estudando!r}.")
+        if not indicador and not self._curso_aberto(texto):
+            return self._falhou("matricula", f"A página do curso não abriu ao retomar {origem}.")
         no_curso = _chassi_na_pagina(texto, chassi)
         log_event(_log, logging.INFO, "matricula.associacao", chassi=chassi, no_card=no_card,
                   na_pagina_do_curso=no_curso)
@@ -420,11 +422,12 @@ class PaginasMomentoMagico:
                       mensagem="A matrícula em andamento não identifica o chassi recebido; o treinamento será retomado, "
                                "mas sua conclusão não será atribuída a este chassi.")
             if indicador:
-                return self._falhou("matricula", f"O portal já mostra a conclusão do curso ({indicador!r}), "
-                                                 f"mas a matrícula em andamento não identifica o chassi {chassi}. "
-                                                 f"A conclusão não pode ser atribuída a este veículo.")
+                return self._falhou("matricula", f"O portal já mostra a conclusão de um curso em andamento "
+                                                 f"({indicador!r}) que não identifica o chassi {chassi}. Nada foi "
+                                                 f"atribuído a este chassi; ele não foi treinado e volta para a fila.",
+                                    StatusDaEtapa.ERRO)
             return ResultadoDaEtapa(StatusDaEtapa.SUCESSO,
-                                    f"Curso em andamento retomado por {m.texto_continuar_estudando!r}, sem "
+                                    f"Curso em andamento retomado {origem}, sem "
                                     f"associação confirmada com o chassi {chassi}. O treinamento será concluído, "
                                     f"mas o resultado deste chassi permanecerá como falha temporária.")
         if indicador:
@@ -432,9 +435,14 @@ class PaginasMomentoMagico:
                                     f"Curso em andamento retomado e o portal já mostra a conclusão "
                                     f"({indicador!r}); nada foi repetido. URL: {pagina.url}")
         return ResultadoDaEtapa(StatusDaEtapa.SUCESSO,
-                                f"Curso já em andamento retomado por {m.texto_continuar_estudando!r}, sem "
+                                f"Curso já em andamento retomado {origem}, sem "
                                 f"nova matrícula; o chassi {chassi} aparece "
                                 f"{'no card' if no_card else 'na página do curso'}. URL: {pagina.url}")
+
+    def _curso_aberto(self, texto: str) -> bool:
+        m, minusculo = self._m, texto.lower()
+        return (self._pagina.locator("video").count() > 0 or m.texto_topico_video.lower() in minusculo
+                or m.texto_avaliacao.lower() in minusculo)
 
     def _matricular_pelo_catalogo(self, chassi: str) -> ResultadoDaEtapa:
         m, pagina = self._m, self._pagina
@@ -452,9 +460,14 @@ class PaginasMomentoMagico:
         log_event(_log, logging.INFO, "matricula.pagina_do_curso", meu_historico=historico,
                   matricule_se=matricular.count() > 0)
         if not matricular.count():
+            if self._curso_aberto(self._texto_da_pagina()):
+                log_event(_log, logging.WARNING, "matricula.curso_em_andamento_fora_da_pagina_inicial", chassi=chassi,
+                          mensagem="A página inicial informou que não há matrícula, mas o curso já está em andamento.")
+                return self._continuar_curso_em_andamento(chassi, False, "pela página do curso")
             return self._falhou("matricula", f"A página do curso não mostra {m.texto_matricular!r} "
-                                             f"({m.texto_meu_historico!r} {'presente' if historico else 'ausente'}). "
-                                             f"O curso não é procurado por outro caminho.")
+                                             f"({m.texto_meu_historico!r} {'presente' if historico else 'ausente'}) "
+                                             f"nem o curso em andamento. O chassi {chassi} não foi treinado e "
+                                             f"volta para a fila.", StatusDaEtapa.ERRO)
         self._clicar("matricular", matricular)
         self._clicar("sem_qr_code", pagina.get_by_text(m.texto_sem_qr_code))
         self._digitar_chassi(chassi)
@@ -503,8 +516,8 @@ class PaginasMomentoMagico:
                         f"({indicador!r}): {linha_de_erro}")
             if self._chassi_duplicado_no_curso(texto_da_pagina, curso, chassi_na_ficha, chassi):
                 return (StatusDaEtapa.JA_CONCLUIDO,
-                        f"Chassi duplicado: {linha_de_erro} (curso e turma '{curso}', chassi {chassi} na "
-                        f"ficha). Nada foi salvo de novo.")
+                        f"Chassi já cadastrado e concluído no curso: {linha_de_erro} (curso e turma '{curso}', "
+                        f"chassi {chassi} na ficha). Nada foi salvo de novo.")
             return (StatusDaEtapa.FALHA,
                     f"Chassi já cadastrado em '{curso}', mas o portal não confirmou que o treinamento "
                     f"foi concluído; verifique no portal: {linha_de_erro}")
@@ -1025,10 +1038,9 @@ class PaginasMomentoMagico:
             log_event(_log, logging.WARNING, "matricula.conclusao_sem_associacao", chassi=self._chassi_atual,
                       mensagem="O treinamento foi concluído, mas não foi possível confirmar que a matrícula "
                                "pertencia ao chassi recebido.")
-            return ResultadoDaEtapa(StatusDaEtapa.FALHA,
-                                    f"Treinamento retomado e concluído, mas a matrícula não pôde ser associada "
-                                    f"ao chassi {self._chassi_atual}. O chassi deve permanecer elegível para "
-                                    f"nova tentativa. {mensagem_conclusao}")
+            return ResultadoDaEtapa(StatusDaEtapa.ERRO,
+                                    f"Treinamento de outra matrícula concluído; o chassi {self._chassi_atual} não "
+                                    f"foi treinado e volta para a fila. {mensagem_conclusao}")
         return ResultadoDaEtapa(StatusDaEtapa.SUCESSO, mensagem_conclusao)
 
     def _aguardar_na_tela(self, ler: Callable[[str], object | None], limite_ms: int) -> object | None:
