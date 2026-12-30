@@ -6,7 +6,7 @@ seletores:
   sucesso: ""
 
 integracao:
-  url_callback: "http://backend:8080/brasmoto/api/bots/momento-magico/execucoes/resultado"
+  url_callback: "http://backend:8080/brasmoto/api/bots/momento-magico/execucoes"
   tentativas_callback: 5
   intervalo_callback_s: 15
   tempo_limite_callback_s: 10

@@ -12,5 +12,6 @@ class ChassiSolicitado(ModeloBase):
     chassi: str = Field(min_length=1)
 
 
-class SolicitacaoExecucao(ModeloBase):
-    chassis: list[ChassiSolicitado] = Field(min_length=1)
+class SolicitacaoExecucao(ChassiSolicitado):
+    execucao_id: UUID
+    loja: str = Field(min_length=1)

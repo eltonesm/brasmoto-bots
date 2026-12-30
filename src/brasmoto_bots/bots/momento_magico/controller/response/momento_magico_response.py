@@ -8,13 +8,17 @@ from brasmoto_bots.shared.modelos.modelo_base import ModeloBase
 
 class StatusVeiculo(str, Enum):
     CONCLUIDO = "CONCLUIDO"
-    FALHA_TEMPORARIA = "FALHA_TEMPORARIA"
     ERRO = "ERRO"
 
 
 class StatusExecucao(str, Enum):
     CONCLUIDO = "CONCLUIDO"
     ERRO = "ERRO"
+
+
+class RetornoBot(ModeloBase):
+    status: StatusExecucao
+    mensagem: str | None = None
 
 
 class ResultadoVeiculo(ModeloBase):

@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import os
+import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import urlsplit
 
+from brasmoto_bots.bots.momento_magico.dominio.objetos_de_valor.credenciais import Credenciais
 from brasmoto_bots.shared.configuration.loader import (
     DEFAULT_ENVIRONMENT,
     PRODUCTION_ENVIRONMENT,
@@ -19,8 +22,9 @@ from brasmoto_bots.shared.configuration.loader import (
 from brasmoto_bots.shared.exceptions import ConfigError
 
 NOME_DO_BOT = "momento-magico"
-VARIAVEIS_OBRIGATORIAS = ("HONDA_PORTAL_URL", "HONDA_USERNAME", "HONDA_PASSWORD")
+VARIAVEIS_OBRIGATORIAS = ("HONDA_PORTAL_URL",)
 CANAIS_SUPORTADOS = ("chrome", "chromium")
+_VARIAVEL_DE_USUARIO = re.compile(r"HONDA_CONTA_(\w+)_USUARIO")
 
 
 def _exigir_maior_que_zero(nome: str, valor: float) -> None:
@@ -46,6 +50,18 @@ def _validar_url_do_portal(url: str, ambiente: str) -> None:
         raise ConfigError("HONDA_PORTAL_URL não pode conter usuário ou senha")
     if ambiente == PRODUCTION_ENVIRONMENT and partes.scheme != "https":
         raise ConfigError(f"HONDA_PORTAL_URL deve usar https:// em {PRODUCTION_ENVIRONMENT}")
+
+
+def _contas_das_lojas(variaveis: Mapping[str, str]) -> dict[str, Credenciais]:
+    contas: dict[str, Credenciais] = {}
+    for nome, usuario in variaveis.items():
+        if not (encontrada := _VARIAVEL_DE_USUARIO.fullmatch(nome)):
+            continue
+        loja = encontrada.group(1)
+        senha = variaveis.get(f"HONDA_CONTA_{loja}_SENHA") or variaveis.get("HONDA_SENHA", "")
+        if usuario.strip() and senha:
+            contas[loja] = Credenciais(usuario.strip(), senha)
+    return contas
 
 
 @dataclass(frozen=True)
@@ -210,8 +226,7 @@ class ConfiguracoesIntegracao:
 @dataclass(frozen=True)
 class Configuracoes:
     url_portal: str
-    usuario: str = field(repr=False)
-    senha: str = field(repr=False)
+    contas: Mapping[str, Credenciais] = field(default_factory=dict, repr=False)
     headless: bool = False
     tempo_limite_ms: int = 60_000
     atraso_digitacao_ms: int = 0
@@ -234,6 +249,9 @@ class Configuracoes:
             raise ConfigError(f"navegador.canal inválido: {self.canal_navegador!r}. "
                               f"Suportados: {', '.join(CANAIS_SUPORTADOS)}")
 
+    def conta_da_loja(self, loja: str) -> Credenciais | None:
+        return self.contas.get(loja.strip().upper())
+
     @classmethod
     def carregar(cls) -> Configuracoes:
         carregada = load_configuration(NOME_DO_BOT)
@@ -251,8 +269,7 @@ class Configuracoes:
         return cls(
             ambiente=ambiente,
             url_portal=url_portal,
-            usuario=os.environ["HONDA_USERNAME"],
-            senha=os.environ["HONDA_PASSWORD"],
+            contas=_contas_das_lojas(os.environ),
             headless=get_bool(arvore, "navegador.headless"),
             canal_navegador=get_optional_str(arvore, "navegador.canal") or None,
             tempo_limite_ms=get_int(arvore, "automacao.tempo_limite_ms"),

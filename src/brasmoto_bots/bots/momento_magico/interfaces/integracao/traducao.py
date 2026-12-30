@@ -20,18 +20,24 @@ _log = get_logger(__name__)
 _RESULTADO_POR_STATUS = {
     StatusDaEtapa.SUCESSO: StatusVeiculo.CONCLUIDO,
     StatusDaEtapa.JA_CONCLUIDO: StatusVeiculo.CONCLUIDO,
-    StatusDaEtapa.AGUARDANDO_VENDEDOR: StatusVeiculo.FALHA_TEMPORARIA,
-    StatusDaEtapa.FALHA: StatusVeiculo.FALHA_TEMPORARIA,
-    StatusDaEtapa.BLOQUEADO: StatusVeiculo.FALHA_TEMPORARIA,
-    StatusDaEtapa.ERRO: StatusVeiculo.FALHA_TEMPORARIA,
+    StatusDaEtapa.AGUARDANDO_VENDEDOR: StatusVeiculo.ERRO,
+    StatusDaEtapa.FALHA: StatusVeiculo.ERRO,
+    StatusDaEtapa.BLOQUEADO: StatusVeiculo.ERRO,
+    StatusDaEtapa.ERRO: StatusVeiculo.ERRO,
 }
 
 NAO_PROCESSADO = "Não processado nesta execução; o chassi continua disponível para uma próxima execução."
 
 
 def resultado_de_falha_geral(chassis: Sequence[ChassiSolicitado], mensagem: str) -> ResultadoExecucao:
-    veiculos = [ResultadoVeiculo(veiculo_id=c.veiculo_id, chassi=c.chassi, status=StatusVeiculo.FALHA_TEMPORARIA,
+    veiculos = [ResultadoVeiculo(veiculo_id=c.veiculo_id, chassi=c.chassi, status=StatusVeiculo.ERRO,
                                  mensagem=mensagem) for c in chassis]
+    return _consolidar(StatusExecucao.ERRO, mensagem, veiculos)
+
+
+def resultado_de_loja_sem_conta(chassis: Sequence[ChassiSolicitado], loja: str) -> ResultadoExecucao:
+    mensagem = f"Sem conta cadastrada para a loja {loja}."
+    veiculos = [_veiculo(c, StatusVeiculo.ERRO, mensagem) for c in chassis]
     return _consolidar(StatusExecucao.ERRO, mensagem, veiculos)
 
 
@@ -64,8 +70,8 @@ def _resultado_do_chassi(solicitado: ChassiSolicitado, item: RespostaDoChassi | 
         return _veiculo(solicitado, _RESULTADO_POR_STATUS[item.status],
                         f"[{item.etapa.value}] {item.mensagem}")
     if status_do_lote is not StatusDaEtapa.SUCESSO:
-        return _veiculo(solicitado, StatusVeiculo.FALHA_TEMPORARIA, f"[login] {mensagem_do_lote}")
-    return _veiculo(solicitado, StatusVeiculo.FALHA_TEMPORARIA, NAO_PROCESSADO)
+        return _veiculo(solicitado, StatusVeiculo.ERRO, f"[login] {mensagem_do_lote}")
+    return _veiculo(solicitado, StatusVeiculo.ERRO, NAO_PROCESSADO)
 
 
 def _veiculo(solicitado: ChassiSolicitado, status: StatusVeiculo, mensagem: str) -> ResultadoVeiculo:

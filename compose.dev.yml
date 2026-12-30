@@ -5,7 +5,7 @@ services:
       APP_ENV: dev
       API_HOST: 0.0.0.0
       BOTS_MOMENTO_MAGICO_NAVEGADOR_CANAL: chromium
-      BOTS_MOMENTO_MAGICO_NAVEGADOR_HEADLESS: "false"
+      BOTS_MOMENTO_MAGICO_NAVEGADOR_HEADLESS: "true"
     ports:
       - "127.0.0.1:8081:8081"
       - "127.0.0.1:6080:6080"

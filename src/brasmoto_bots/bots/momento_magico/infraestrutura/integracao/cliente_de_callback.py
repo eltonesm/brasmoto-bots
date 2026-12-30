@@ -7,7 +7,7 @@ import urllib.request
 from collections.abc import Callable
 
 from brasmoto_bots.bots.momento_magico.configuracoes import ConfiguracoesIntegracao
-from brasmoto_bots.bots.momento_magico.controller.response.momento_magico_response import ResultadoExecucao
+from brasmoto_bots.bots.momento_magico.controller.response.momento_magico_response import RetornoBot
 from brasmoto_bots.shared.exceptions import first_line
 from brasmoto_bots.shared.logging import get_logger, log_event
 
@@ -20,13 +20,13 @@ class ClienteDeCallback:
         self._c = configuracoes
         self._esperar = esperar
 
-    def enviar(self, url: str, resultado: ResultadoExecucao) -> bool:
-        corpo = resultado.model_dump_json(by_alias=True).encode("utf-8")
+    def enviar(self, url: str, retorno: RetornoBot) -> bool:
+        corpo = retorno.model_dump_json(by_alias=True, exclude_none=True).encode("utf-8")
         for tentativa in range(1, self._c.tentativas_callback + 1):
             try:
                 status = self._postar(url, corpo)
                 log_event(_log, logging.INFO, "callback.enviado", tentativa=tentativa, http=status,
-                          status=resultado.status.value, processados=resultado.quantidade_processada)
+                          status=retorno.status.value)
                 return True
             except urllib.error.HTTPError as exc:
                 detalhe = exc.read().decode("utf-8", errors="replace")[:500]

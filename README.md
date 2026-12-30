@@ -61,7 +61,7 @@ Backend, bot e frontend sobem cada um pelo seu próprio `compose.yml` e conversa
 ### 4.1 Preparação (uma vez)
 ```powershell
 cd "C:\Projetos de Sistemas\brasmoto-bots"
-if (-not (Test-Path .env)) { copy .env.example .env }      # preencha HONDA_PORTAL_URL, HONDA_USERNAME e HONDA_PASSWORD
+if (-not (Test-Path .env)) { copy .env.example .env }      # preencha HONDA_PORTAL_URL e as contas das lojas
 cd "C:\Projetos de Sistemas\brasmoto-backend"
 if (-not (Test-Path .env)) { copy .env.example .env }      # preencha DB_NAME, DB_USER e DB_PASSWORD
 ```
@@ -107,9 +107,10 @@ Para subir só o bot, execute os passos 1 e 3.
 2. No Swagger (http://127.0.0.1:8081/docs), em `POST /api/v1/momento-magico/execucoes`, clique em "Try it out" e envie:
 ```json
 {
-  "chassis": [
-    { "veiculoId": "<uuid do veículo>", "chassi": "<chassi real>" }
-  ]
+  "execucaoId": "<uuid da execução>",
+  "veiculoId": "<uuid do veículo>",
+  "chassi": "<chassi real>",
+  "loja": "ILH"
 }
 ```
 3. A resposta é `202` sem corpo. O Chromium abre sozinho no noVNC e faz login, matrícula e vídeo. Na avaliação, a
@@ -239,8 +240,8 @@ em andamento do Momento Mágico. Fora do Docker (bot rodando no Windows), sobres
 | Variável | Obrigatória | Descrição |
 |---|---|---|
 | `HONDA_PORTAL_URL` | para o bot Honda | URL do portal, sem usuário/senha; `https://` em `prod` |
-| `HONDA_USERNAME` | para o bot Honda | Login da Academia |
-| `HONDA_PASSWORD` | para o bot Honda | Senha da Academia |
+| `HONDA_CONTA_<LOJA>_USUARIO` | por loja | Número da loja, usado como login (`<LOJA>`: ILH, PSG, ITM, EUN, ITB, TXF, ITP) |
+| `HONDA_CONTA_<LOJA>_SENHA` | por loja | Senha da conta da loja |
 | `APP_ENV` | não | `dev` (padrão) ou `prod` |
 | `ENV_FILE` | não | Outro arquivo de variáveis (somente em `dev`) |
 | `CONFIG_DIR` | não | Outra pasta de configuração |
@@ -307,7 +308,7 @@ A imagem é construída na pipeline com `--target visual` e publicada no Amazon 
 | Variável | Conteúdo |
 |---|---|
 | `BOT_IMAGE` | Imagem do ECR, por exemplo `<conta>.dkr.ecr.<regiao>.amazonaws.com/brasmoto-bots:<tag>` |
-| `HONDA_PORTAL_URL`, `HONDA_USERNAME`, `HONDA_PASSWORD` | Credenciais do portal |
+| `HONDA_PORTAL_URL`, `HONDA_CONTA_<LOJA>_USUARIO`, `HONDA_CONTA_<LOJA>_SENHA` | Portal e contas das lojas |
 | `BOTS_MOMENTO_MAGICO_INTEGRACAO_URL_CALLBACK` | Opcional: o padrão do YAML já é `http://backend:8080/brasmoto/api/bots/momento-magico/execucoes/resultado` |
 
 ```bash
@@ -356,9 +357,10 @@ Não há autenticação: a proteção é a rede interna do Docker.
 Corpo:
 ```json
 {
-  "chassis": [
-    { "veiculoId": "3fa85f64-5717-4562-b3fc-2c963f66afa6", "chassi": "9C2XXXXXXXXXXXXXX" }
-  ]
+  "execucaoId": "7b1e2c34-9a0d-4f6e-8c51-2d9b6a4e1f20",
+  "veiculoId": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+  "chassi": "9C2XXXXXXXXXXXXXX",
+  "loja": "ILH"
 }
 ```
 
@@ -366,11 +368,11 @@ Corpo:
 |---|---|
 | `202` sem corpo | execução aceita; o processamento continua em segundo plano |
 | `409` | já existe uma execução em andamento (o bot processa uma por vez) |
-| `422` | corpo inválido (lista vazia, `chassi` vazio, `veiculoId` que não é UUID) |
+| `422` | corpo inválido (`chassi` ou `loja` vazios, `execucaoId` ou `veiculoId` que não são UUID) |
 | `503` | configuração inválida (por exemplo, `integracao.url_callback` vazia) |
 
-O formato do chassi não é validado no corpo: cada chassi inválido volta individualmente como `ERRO` no callback e os
-válidos são processados. Os chassis repetidos são processados uma vez.
+É um chassi por requisição. O formato do chassi não é validado no corpo: chassi inválido volta como `ERRO` no
+callback. Loja sem conta cadastrada também volta como `ERRO`, sem abrir o navegador.
 
 Atenção: no Swagger, "Try it out" neste endpoint inicia uma execução real no portal Honda.
 
