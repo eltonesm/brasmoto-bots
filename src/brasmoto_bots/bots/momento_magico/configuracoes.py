@@ -227,6 +227,7 @@ class ConfiguracoesIntegracao:
 class Configuracoes:
     url_portal: str
     contas: Mapping[str, Credenciais] = field(default_factory=dict, repr=False)
+    loja_unica: str = ""
     headless: bool = False
     tempo_limite_ms: int = 60_000
     atraso_digitacao_ms: int = 0
@@ -250,7 +251,7 @@ class Configuracoes:
                               f"Suportados: {', '.join(CANAIS_SUPORTADOS)}")
 
     def conta_da_loja(self, loja: str) -> Credenciais | None:
-        return self.contas.get(loja.strip().upper())
+        return self.contas.get((self.loja_unica or loja).strip().upper())
 
     @classmethod
     def carregar(cls) -> Configuracoes:
@@ -270,6 +271,7 @@ class Configuracoes:
             ambiente=ambiente,
             url_portal=url_portal,
             contas=_contas_das_lojas(os.environ),
+            loja_unica=(os.getenv("HONDA_LOJA_UNICA") or "").strip(),
             headless=get_bool(arvore, "navegador.headless"),
             canal_navegador=get_optional_str(arvore, "navegador.canal") or None,
             tempo_limite_ms=get_int(arvore, "automacao.tempo_limite_ms"),
